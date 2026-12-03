@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #fff; user-select: none; }
+  #stage { position: absolute; inset: 0; background: #000; }
+  video, img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  img { display: none; }
+  #bar { position: absolute; top: 0; left: 0; right: 0; height: 40px; display: flex; align-items: center;
+    padding: 0 6px 0 12px; gap: 8px; background: linear-gradient(rgba(0,0,0,.75), rgba(0,0,0,0)); z-index: 2; }
+  #dot { width: 9px; height: 9px; border-radius: 50%; background: #e53935; box-shadow: 0 0 6px #e53935;
+    animation: pulse 1.4s infinite; flex: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #time { font-size: 12px; opacity: .8; flex: none; }
+  .spacer { flex: 1; }
+  button { background: rgba(255,255,255,.12); border: 0; color: #fff; width: 28px; height: 28px; border-radius: 6px;
+    font-size: 14px; cursor: pointer; flex: none; display: grid; place-items: center; }
+  button:hover { background: rgba(255,255,255,.28); }
+  #close:hover { background: #c42b1c; }
+  #status { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 13px;
+    z-index: 2; text-shadow: 0 1px 3px #000; }
+  #spinner { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+    border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%;
+    animation: spin 0.9s linear infinite; z-index: 1; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #countdown { position: absolute; left: 0; bottom: 0; height: 3px; background: #4fc3f7; z-index: 3;
+    transition: width 1s linear; width: 100%; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" autoplay playsinline muted></video>
+  <img id="snap" alt="">
+  <div id="spinner"></div>
+</div>
+<div id="bar">
+  <div id="dot"></div>
+  <div id="title">Front Door</div>
+  <div id="time"></div>
+  <div class="spacer"></div>
+  <button id="sound" title="Sound on/off">&#x1F507;</button>
+  <button id="close" title="Close">&#x2715;</button>
+</div>
+<div id="status">Connecting to the doorbell...</div>
+<div id="countdown"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), snap = $('snap'), statusEl = $('status'), spinner = $('spinner');
+let gen = 0, pc = null, snapTimer = null, watchdog = null, total = 60, gotVideo = false;
+
+const post = m => window.chrome.webview.postMessage(m);
+const setStatus = t => { statusEl.textContent = t || ''; statusEl.classList.toggle('hidden', !t); };
+
+$('close').onclick = () => post({ type: 'close' });
+$('sound').onclick = () => { video.muted = !video.muted; updateSound(); if (!video.muted) video.play().catch(() => {}); };
+function updateSound() { $('sound').innerHTML = video.muted ? '&#x1F507;' : '&#x1F50A;'; }
+document.addEventListener('mouseenter', () => post({ type: 'hover', value: true }));
+document.addEventListener('mouseleave', () => post({ type: 'hover', value: false }));
+
+window.chrome.webview.addEventListener('message', e => {
+  const m = e.data;
+  if (m.type === 'start') return start(m);
+  if (m.type === 'stop') return stop();
+  if (m.type === 'countdown') return countdown(m.remaining, m.paused);
+  if (m.gen !== gen) return;               // reply for an older session
+  if (m.type === 'config') return onConfig(m.config);
+  if (m.type === 'noWebRtc') return fallback(m.reason);
+  if (m.type === 'signal') return onSignal(m.event);
+  if (m.type === 'snapshot') return showSnap(m.dataUrl);
+  if (m.type === 'snapshotError') return setStatus(gotVideo ? '' : 'No picture: ' + m.reason);
+});
+
+function start(m) {
+  stop();
+  gen = m.gen; total = m.seconds || 60; gotVideo = false;
+  $('title').textContent = m.title || 'Front Door';
+  $('time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  video.muted = !m.audio; updateSound();
+  spinner.classList.remove('hidden');
+  setStatus('Connecting to the doorbell...');
+  // Nest battery doorbells only give HA a placeholder still, so don't show one up front.
+  video.style.visibility = 'hidden';
+  post({ type: 'getConfig', gen });
+  watchdog = setTimeout(() => { if (!gotVideo) fallback('the live stream did not start'); }, 20000);
+}
+
+function stop() {
+  clearTimeout(watchdog); clearInterval(snapTimer); snapTimer = null;
+  if (pc) { try { pc.close(); } catch {} pc = null; }
+  video.srcObject = null;
+  snap.style.display = 'none'; snap.removeAttribute('src');
+  gen = -1;
+}
+
+async function onConfig(cfg) {
+  try {
+    const myGen = gen;
+    pc = new RTCPeerConnection((cfg && cfg.configuration) || {});
+    if (cfg && cfg.dataChannel) pc.createDataChannel(cfg.dataChannel);
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    pc.addTransceiver('video', { direction: 'recvonly' });
+
+    const stream = new MediaStream();
+    video.srcObject = stream;
+    pc.ontrack = e => { stream.addTrack(e.track); video.play().catch(() => {}); };
+
+    const upfront = !!(cfg && cfg.getCandidatesUpfront);
+    let offerSent = false; const queued = [];
+    pc.onicecandidate = e => {
+      if (upfront || !e.candidate) return;
+      const c = e.candidate.toJSON();
+      if (offerSent) post({ type: 'candidate', gen: myGen, candidate: c }); else queued.push(c);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc && (pc.connectionState === 'failed')) fallback('the live stream dropped');
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    if (upfront) await waitForIce(pc, 1000);
+    if (myGen !== gen) return;
+    post({ type: 'offer', gen: myGen, sdp: pc.localDescription.sdp });
+    offerSent = true;
+    queued.forEach(c => post({ type: 'candidate', gen: myGen, candidate: c }));
+  } catch (err) {
+    fallback(String(err && err.message || err));
+  }
+}
+
+function waitForIce(pc, ms) {
+  return new Promise(resolve => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    const t = setTimeout(resolve, ms);
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); }
+    });
+  });
+}
+
+async function onSignal(ev) {
+  if (!pc || !ev) return;
+  try {
+    if (ev.type === 'answer') {
+      await pc.setRemoteDescription({ type: 'answer', sdp: ev.answer });
+    } else if (ev.type === 'candidate' && ev.candidate) {
+      const c = ev.candidate;
+      await pc.addIceCandidate({
+        candidate: c.candidate,
+        sdpMid: c.sdpMid ?? c.sdp_mid ?? null,
+        sdpMLineIndex: c.sdpMLineIndex ?? c.sdp_m_line_index ?? 0
+      });
+    } else if (ev.type === 'error') {
+      fallback(ev.message || ev.code || 'camera error');
+    }
+  } catch (err) { /* individual candidates can fail harmlessly */ }
+}
+
+// Only reveal the video once it's at its real size (the first frames can be tiny).
+function checkVideo() {
+  if (gotVideo || video.videoWidth < 320 || video.videoHeight < 240) return;
+  gotVideo = true; clearTimeout(watchdog); clearInterval(snapTimer); snapTimer = null;
+  snap.style.display = 'none'; spinner.classList.add('hidden'); setStatus('');
+  video.style.visibility = 'visible';
+  post({ type: 'videoSize', w: video.videoWidth, h: video.videoHeight });
+}
+video.addEventListener('playing', checkVideo);
+video.addEventListener('resize', checkVideo);
+setInterval(checkVideo, 250);
+
+function fallback(reason) {
+  if (gotVideo) return;
+  spinner.classList.add('hidden');
+  setStatus('Live view unavailable (' + reason + ') - showing latest picture');
+  if (!snapTimer) {
+    const g = gen;
+    snapTimer = setInterval(() => post({ type: 'snapshot', gen: g }), 3000);
+  }
+}
+
+function showSnap(url) {
+  if (gotVideo) return;
+  snap.src = url; snap.style.display = 'block';
+}
+
+function countdown(remaining, paused) {
+  const pct = Math.max(0, Math.min(100, remaining / total * 100));
+  $('countdown').style.width = pct + '%';
+  $('countdown').style.opacity = paused ? .35 : 1;
+}
+</script>
+</body>
+</html>
