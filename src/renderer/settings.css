@@ -177,3 +177,16 @@ input.num { width: 90px; }
 .fp.frame-bezel-preview .card { border-width: 5px; }
 .fp span { font-size: 12px; color: var(--muted); }
 .fp.on span { color: var(--text); }
+
+/* ---------------- update policy ---------------- */
+.policy { display: flex; flex-direction: column; gap: 6px; }
+.pol {
+  display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; text-align: left;
+  border: 1px solid var(--line-2); background: var(--bg); border-radius: 10px; padding: 9px 12px; cursor: pointer;
+}
+.pol:hover { border-color: #3b4350; }
+.pol .rb { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #5a6270; margin-top: 2px; }
+.pol.on { border-color: var(--accent); }
+.pol.on .rb { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
+.pol b { font-weight: 600; display: block; }
+.pol small { color: var(--muted); font-size: 12px; }

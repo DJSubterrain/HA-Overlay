@@ -23,6 +23,19 @@ class Updater extends EventEmitter {
     this.auto = null;
     this.timer = null;
     this.notifiedFor = null;
+    this.policy = 'notify';        // auto | notify | manual | off
+    this.isBusy = () => false;     // set by main: true while the overlay is showing
+  }
+
+  /** How updates are handled, from Settings. */
+  setPolicy(policy) {
+    this.policy = ['auto', 'notify', 'manual', 'off'].includes(policy) ? policy : 'notify';
+    this.schedule(this.policy !== 'off');
+  }
+
+  /** Whether this copy installs updates itself (not just the platform's ability). */
+  get installsInApp() {
+    return this.mode === 'auto' && this.policy !== 'manual';
   }
 
   get mode() {
@@ -33,7 +46,7 @@ class Updater extends EventEmitter {
   }
 
   set(patch) {
-    this.state = { ...this.state, ...patch, canInstall: this.mode === 'auto' };
+    this.state = { ...this.state, ...patch, canInstall: this.installsInApp };
     this.emit('state', this.state);
   }
 
@@ -49,7 +62,10 @@ class Updater extends EventEmitter {
     autoUpdater.on('update-not-available', () => this.set({ status: 'none', message: '' }));
     autoUpdater.on('update-available', (i) => this.found(i.version));
     autoUpdater.on('download-progress', (p) => this.set({ status: 'downloading', progress: Math.round(p.percent || 0) }));
-    autoUpdater.on('update-downloaded', (i) => this.set({ status: 'ready', version: i.version, progress: 100 }));
+    autoUpdater.on('update-downloaded', (i) => {
+      this.set({ status: 'ready', version: i.version, progress: 100 });
+      if (this.policy === 'auto') this.installWhenIdle();
+    });
     autoUpdater.on('error', (e) => this.set({ status: 'error', message: shortErr(e) }));
   }
 
@@ -64,7 +80,7 @@ class Updater extends EventEmitter {
 
   async check() {
     if (['checking', 'downloading', 'ready'].includes(this.state.status)) return this.state;
-    if (this.auto) {
+    if (this.auto && this.policy !== 'manual') {
       try {
         await this.auto.checkForUpdates();
       } catch (e) {
@@ -91,22 +107,49 @@ class Updater extends EventEmitter {
 
   found(version) {
     this.set({ status: 'available', version, message: '' });
+    // Auto-update: download quietly, install when the overlay isn't showing.
+    if (this.policy === 'auto' && this.installsInApp) {
+      this.download().catch(() => {});
+      return;
+    }
     if (this.notifiedFor !== version && Notification.isSupported()) {
       this.notifiedFor = version;
       const n = new Notification({
         title: 'HA Overlay update available',
-        body: this.mode === 'auto'
+        body: this.installsInApp
           ? `Version ${version} is ready to install – open Settings › About, or use the tray menu.`
           : `Version ${version} is out. Click to open the download page.`,
       });
-      n.on('click', () => (this.mode === 'auto' ? this.emit('openSettings') : this.openDownloads()));
+      n.on('click', () => (this.installsInApp ? this.emit('openSettings') : this.openDownloads()));
       n.show();
     }
   }
 
+  async download() {
+    if (!this.auto || this.state.status !== 'available') return;
+    this.set({ status: 'downloading', progress: 0 });
+    try {
+      await this.auto.downloadUpdate();
+    } catch (e) {
+      this.set({ status: 'error', message: shortErr(e) });
+    }
+  }
+
+  /** Install a downloaded update once nothing is on screen (checks every minute). */
+  installWhenIdle() {
+    clearInterval(this.idleTimer);
+    const go = () => {
+      if (this.isBusy()) return;
+      clearInterval(this.idleTimer);
+      this.auto.quitAndInstall(true, true); // silent install, then start again
+    };
+    this.idleTimer = setInterval(go, 60 * 1000);
+    setTimeout(go, 5000);
+  }
+
   /** Download (if needed) and install; manual mode opens the release page instead. */
   async install() {
-    if (!this.auto) {
+    if (!this.installsInApp) {
       this.openDownloads();
       return;
     }
@@ -115,14 +158,9 @@ class Updater extends EventEmitter {
       return;
     }
     if (this.state.status !== 'available') return;
-    this.set({ status: 'downloading', progress: 0 });
-    try {
-      await this.auto.downloadUpdate();
-      // 'update-downloaded' moves us to 'ready'; install straight away since the user asked.
-      this.auto.quitAndInstall(false, true);
-    } catch (e) {
-      this.set({ status: 'error', message: shortErr(e) });
-    }
+    await this.download();
+    // The user asked, so install straight away once it's downloaded.
+    if (this.state.status === 'ready') this.auto.quitAndInstall(false, true);
   }
 
   openDownloads() {

@@ -465,6 +465,7 @@ ipcMain.handle('settings:get', () => ({
   wayland: isLinux && !!process.env.WAYLAND_DISPLAY,
   update: updater.state,
   updateMode: updater.mode,
+  installsInApp: updater.installsInApp,
 }));
 
 ipcMain.handle('update:check', () => updater.check());
@@ -497,6 +498,8 @@ function cleanSettings(incoming) {
   if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = store.DEFAULTS.accent;
   if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
   if (!['none', 'soft', 'strong'].includes(s.shadowStrength)) s.shadowStrength = store.DEFAULTS.shadowStrength;
+  if (!['auto', 'notify', 'manual', 'off'].includes(s.updatePolicy)) s.updatePolicy = store.DEFAULTS.updatePolicy;
+  delete s.autoUpdate;
   s.tokenEnc = settings.tokenEnc;
   s.tokenPlain = settings.tokenPlain;
   delete s.hasToken;
@@ -513,7 +516,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   setOpenAtLogin(!!openAtLogin);
 
   const hotkeyOk = registerHotkey(settings.hotkey);
-  updater.schedule(settings.autoUpdate !== false);
+  updater.setPolicy(settings.updatePolicy);
   if (reconnect) startHa();
   else if (ha) ha.setWatch(watchList());
   buildTrayMenu();
@@ -718,7 +721,7 @@ function buildTrayMenu() {
   const updateItems = ['available', 'ready', 'downloading'].includes(u.status) ? [
     {
       label: u.status === 'downloading' ? `Downloading update… ${u.progress}%`
-        : updater.mode === 'auto' ? `Install update (v${u.version})` : `Download update (v${u.version})…`,
+        : updater.installsInApp ? `Install update (v${u.version})` : `Download update (v${u.version})…`,
       enabled: u.status !== 'downloading',
       click: () => updater.install(),
     },
@@ -770,7 +773,8 @@ app.whenReady().then(() => {
   updater.init();
   updater.on('state', (st) => { send(settingsWin, 'update:state', st); buildTrayMenu(); });
   updater.on('openSettings', () => openSettings('about'));
-  updater.schedule(settings.autoUpdate !== false);
+  updater.isBusy = () => ov.visible || !!positionWin;
+  updater.setPolicy(settings.updatePolicy);
   if (!token()) openSettings('connection');
 
   screen.on('display-removed', () => { if (ov.visible) hideOverlay(); });

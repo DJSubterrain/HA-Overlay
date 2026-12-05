@@ -31,7 +31,7 @@ const DEFAULTS = {
   frameStyle: 'glow',    // none | minimal | accent | glow | gradient | bezel
   shadowStrength: 'strong', // none | soft | strong
   openAtLogin: false,
-  autoUpdate: true,
+  updatePolicy: 'notify', // auto | notify | manual | off
 };
 
 function file() {

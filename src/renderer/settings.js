@@ -44,8 +44,6 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   bindField('title');
   bindField('showSeconds', (v) => parseInt(v, 10) || 60);
   ['playChime', 'streamAudio', 'showControlsOnRing', 'lockAspect'].forEach((k) => bindCheck(k));
-  if (S.autoUpdate === undefined) S.autoUpdate = true;
-  bindCheck('autoUpdate');
   setupUpdates();
   $('openAtLogin').checked = !!info.openAtLogin;
   $('openAtLogin').addEventListener('change', markDirty);
@@ -487,11 +485,38 @@ function renderShadows() {
 
 // --------------------------------------------------------------------------- updates
 
+const POLICIES = [
+  ['auto', 'Auto-update when a new version is available', 'Downloads quietly, then installs and restarts when the overlay isn’t showing'],
+  ['notify', 'Notify me when an update is available', 'A notification and tray item – install with one click'],
+  ['manual', 'Download and install myself', 'Tells you and opens the GitHub download page; never installs anything'],
+  ['off', 'Stay on this version', 'No automatic checks (you can still check here)'],
+];
+
+function renderPolicy() {
+  const box = $('policy');
+  box.innerHTML = '';
+  if (!S.updatePolicy) S.updatePolicy = 'notify';
+  for (const [k, title, desc] of POLICIES) {
+    let d = desc;
+    if (info.updateMode !== 'auto' && (k === 'auto' || k === 'notify')) {
+      d = 'This build can’t install updates itself, so you’ll get the download page instead';
+    }
+    const b = document.createElement('button');
+    b.className = 'pol' + (S.updatePolicy === k ? ' on' : '');
+    b.innerHTML = `<span class="rb"></span><span><b>${title}</b><small>${d}</small></span>`;
+    b.onclick = () => { S.updatePolicy = k; renderPolicy(); markDirty(); };
+    box.appendChild(b);
+  }
+}
+
 function setupUpdates() {
   const auto = info.updateMode === 'auto';
+  renderPolicy();
   $('updMode').textContent = auto
-    ? 'Downloads from GitHub and installs itself'
-    : 'Tells you when there’s a new version and opens the download page';
+    ? 'This copy can install updates from GitHub'
+    : (info.platform === 'darwin'
+      ? 'Mac apps need a paid Apple signature to update themselves, so new versions are downloaded from GitHub'
+      : 'This copy (portable, .deb or source) is updated by downloading the new version from GitHub');
   $('updCheck').onclick = () => api.invoke('update:check');
   $('updInstall').onclick = () => api.send('update:install');
   api.on('update:state', renderUpdate);
@@ -500,7 +525,7 @@ function setupUpdates() {
 
 function renderUpdate(u) {
   if (!u) return;
-  const auto = info.updateMode === 'auto';
+  const auto = u.canInstall;
   const st = $('updStatus');
   const btn = $('updInstall');
   st.className = 'note';
