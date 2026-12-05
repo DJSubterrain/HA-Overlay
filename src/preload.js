@@ -6,7 +6,7 @@ const ON = new Set([
   'webrtc:event', 'settings:status', 'settings:goto', 'position:info',
 ]);
 const SEND = new Set([
-  'webrtc:offer', 'webrtc:candidate', 'overlay:close', 'overlay:hover', 'overlay:videoSize',
+  'webrtc:offer', 'webrtc:candidate', 'overlay:close', 'overlay:hover', 'overlay:videoSize', 'overlay:interactive',
   'settings:test', 'settings:identify', 'settings:pauseHotkey', 'settings:resumeHotkey',
   'app:openExternal', 'position:snap', 'position:done',
 ]);

@@ -20,8 +20,9 @@ $('sound').onclick = () => {
 function updateSound() {
   $('sound').innerHTML = svgIcon(video.muted ? UI_ICONS.volOff : UI_ICONS.volOn);
 }
-document.addEventListener('mouseenter', () => api.send('overlay:hover', true));
-document.addEventListener('mouseleave', () => api.send('overlay:hover', false));
+// Over the card: take clicks and pause the countdown. Off it (the shadow margin): let clicks through.
+card.addEventListener('mouseenter', () => { api.send('overlay:interactive', true); api.send('overlay:hover', true); });
+card.addEventListener('mouseleave', () => { api.send('overlay:interactive', false); api.send('overlay:hover', false); });
 
 const setStatus = (t) => { statusEl.textContent = t || ''; statusEl.classList.toggle('hidden', !t); };
 
@@ -29,7 +30,8 @@ const setStatus = (t) => { statusEl.textContent = t || ''; statusEl.classList.to
 
 api.on('overlay:show', (m) => {
   document.documentElement.style.setProperty('--accent', m.accent || '#4fc3f7');
-  card.classList.remove('in');
+  document.body.style.padding = (m.pad || 30) + 'px';
+  card.className = `card frame-${m.frame || 'glow'} shadow-${m.shadow || 'strong'}`;
 
   showingCamera = m.showCamera;
   cam.classList.toggle('hidden', !m.showCamera);

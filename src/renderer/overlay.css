@@ -1,8 +1,11 @@
 html, body { height: 100%; background: transparent; overflow: hidden; user-select: none; }
 
-body { padding: 14px; }
+body { padding: 30px; }
 
 .card {
+  --sh: 0 0 0 transparent;
+  --glow: 0 0 0 transparent;
+  --ring: 0 0 0 1px rgba(0, 0, 0, .45);
   position: relative;
   width: 100%;
   height: 100%;
@@ -10,9 +13,9 @@ body { padding: 14px; }
   flex-direction: column;
   border-radius: var(--radius);
   overflow: hidden;
-  background: rgba(17, 20, 27, .94);
+  background: rgba(17, 20, 27, .96);
   border: 1px solid var(--line-2);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4);
+  box-shadow: var(--sh), var(--glow), var(--ring);
   opacity: 0;
   transform: translateY(14px) scale(.98);
   transition: opacity .22s ease, transform .26s cubic-bezier(.2, .9, .3, 1.15);
@@ -117,3 +120,31 @@ body { padding: 14px; }
 .tile.flash { animation: flash .6s; }
 @keyframes flash { 0% { background: color-mix(in srgb, var(--accent) 35%, var(--panel-2)); } 100% { background: var(--panel-2); } }
 .tile.error { border-color: var(--danger); }
+
+/* ---------------- frames ---------------- */
+.frame-none { border: 0; --ring: 0 0 0 transparent; }
+.frame-minimal { border: 1px solid rgba(255, 255, 255, .16); }
+.frame-accent { border: 2px solid var(--accent); }
+.frame-glow {
+  border: 2px solid var(--accent);
+  --glow: 0 0 16px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.frame-gradient {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(rgba(17, 20, 27, .97), rgba(17, 20, 27, .97)) padding-box,
+    linear-gradient(135deg, var(--accent), #b388ff 45%, #ff6fae 75%, var(--accent)) border-box;
+}
+.frame-bezel {
+  border: 8px solid #1b1f27;
+  --ring: 0 0 0 1px rgba(255, 255, 255, .10);
+}
+.frame-bezel::after {
+  content: ''; position: absolute; inset: 0; border-radius: calc(var(--radius) - 8px);
+  border: 1px solid rgba(255, 255, 255, .07); pointer-events: none; z-index: 6;
+}
+.frame-bezel .countdown { bottom: 0; }
+
+/* ---------------- shadows ---------------- */
+.shadow-soft { --sh: 0 6px 18px rgba(0, 0, 0, .45); }
+.shadow-strong { --sh: 0 10px 24px rgba(0, 0, 0, .65), 0 2px 8px rgba(0, 0, 0, .5); }

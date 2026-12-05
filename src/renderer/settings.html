@@ -21,7 +21,7 @@
     <a href="#controls" data-ic="controls">Quick controls</a>
     <a href="#shortcut" data-ic="keyboard">Shortcut</a>
     <a href="#placement" data-ic="placement">Placement</a>
-    <a href="#general" data-ic="general">General</a>
+    <a href="#general" data-ic="general">Appearance</a>
     <a href="#about" data-ic="about">About</a>
   </nav>
   <div class="conn"><span id="connDot" class="cdot"></span><span id="connText">Not connected</span></div>
@@ -150,12 +150,21 @@
 
   <!-- General -->
   <section id="general" class="sec">
-    <h2>General</h2>
+    <h2>Appearance &amp; general</h2>
+    <p class="lead">Use <b>Preview</b> (bottom right) to see your changes on screen.</p>
     <div class="cardbox">
       <label class="row switch-row"><span class="lbl">Start when I log in</span><input id="openAtLogin" type="checkbox" class="switch"></label>
       <div class="row">
         <span class="lbl">Accent colour</span>
         <div class="inline" id="swatches"></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Frame<small>Around the whole overlay, camera and controls</small></span>
+        <div id="frames" class="frames"></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Shadow<small>Makes it stand out from what's behind it</small></span>
+        <div id="shadows" class="seg"></div>
       </div>
     </div>
   </section>

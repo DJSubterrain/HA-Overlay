@@ -15,7 +15,9 @@ const isMac = process.platform === 'darwin';
 const isLinux = process.platform === 'linux';
 
 const MARGIN = 24;       // gap from the screen edge for corner placement
-const SHADOW = 14;       // transparent padding around the card for its shadow
+const SHADOW = 30;       // transparent padding around the card for its shadow
+const FRAMES = { none: 0, minimal: 1, accent: 2, glow: 2, gradient: 3, bezel: 8 };
+const frameWidth = (s) => FRAMES[s.frameStyle] ?? 1;
 const TILE_H = 76, TILE_GAP = 8, GRID_PAD = 10, CTRL_HEAD = 46;
 
 if (!app.requestSingleInstanceLock()) {
@@ -68,22 +70,29 @@ function controlsHeight(s, n) {
 function cardRect(s, showCamera, showControls) {
   const wa = displayFor(s).workArea;
   const p = s.placement;
-  let w = Math.max(220, Math.min(p.width || 360, wa.width - 2 * SHADOW));
+  const edge = SHADOW + frameWidth(s);
+  let w = Math.max(220, Math.min(p.width || 360, wa.width - 2 * edge));
   let camH = s.lockAspect && s.aspect[0] > 0
     ? Math.round((w * s.aspect[1]) / s.aspect[0])
     : Math.max(160, p.height || 480);
   const ctrlH = showControls ? controlsHeight(s, s.controls.length) + (showCamera ? 0 : CTRL_HEAD) : 0;
   let h = (showCamera ? camH : 0) + ctrlH;
-  const maxH = wa.height - 2 * SHADOW;
+  const maxH = wa.height - 2 * edge;
   if (h > maxH && showCamera) {
     camH = Math.max(120, camH - (h - maxH));
     h = camH + ctrlH;
   }
   let x = p.x < 0 ? wa.x + wa.width - w - MARGIN : wa.x + p.x;
   let y = p.y < 0 ? wa.y + wa.height - h - MARGIN : wa.y + p.y;
-  x = Math.max(wa.x + SHADOW, Math.min(x, wa.x + wa.width - w - SHADOW));
-  y = Math.max(wa.y + SHADOW, Math.min(y, wa.y + wa.height - h - SHADOW));
+  x = Math.max(wa.x + edge, Math.min(x, wa.x + wa.width - w - edge));
+  y = Math.max(wa.y + edge, Math.min(y, wa.y + wa.height - h - edge));
   return { x, y, width: w, height: h, camH };
+}
+
+/** Window bounds: the card plus its frame plus room for the shadow. */
+function windowBounds(r, s) {
+  const e = SHADOW + frameWidth(s);
+  return { x: r.x - e, y: r.y - e, width: r.width + 2 * e, height: r.height + 2 * e };
 }
 
 function cameraRect(s) {
@@ -182,9 +191,7 @@ function showOverlay(mode, s, { showCamera, showControls }) {
   showControls = showControls && s.controls.length > 0;
   if (!showCamera && !showControls) showCamera = true;
   const r = cardRect(s, showCamera, showControls);
-  overlayWin.setBounds({
-    x: r.x - SHADOW, y: r.y - SHADOW, width: r.width + 2 * SHADOW, height: r.height + 2 * SHADOW,
-  });
+  overlayWin.setBounds(windowBounds(r, s));
 
   const restartCamera = !(ov.visible && ov.showCamera && showCamera);
   if (restartCamera) {
@@ -210,6 +217,9 @@ function showOverlay(mode, s, { showCamera, showControls }) {
     chime: mode === 'ring' && !!s.playChime,
     seconds: ov.remaining,
     accent: s.accent,
+    pad: SHADOW,
+    frame: s.frameStyle || 'minimal',
+    shadow: s.shadowStrength || 'strong',
     hotkeyHint: mode === 'hotkey' ? prettyAccel(s.hotkey) : '',
     platform: process.platform,
   });
@@ -217,11 +227,20 @@ function showOverlay(mode, s, { showCamera, showControls }) {
   overlayWin.showInactive();
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
   overlayWin.moveTop();
+  setClickThrough(true);
 
   clearInterval(ov.timer);
   ov.timer = null;
   if (ov.remaining > 0) ov.timer = setInterval(tick, 1000);
 }
+
+// The see-through margin (room for the shadow) lets clicks pass to the windows behind;
+// the card itself takes them. Linux can't forward mouse moves, so it stays clickable there.
+function setClickThrough(on) {
+  if (!overlayWin || isLinux) return;
+  overlayWin.setIgnoreMouseEvents(on, { forward: true });
+}
+ipcMain.on('overlay:interactive', (_e, v) => setClickThrough(!v));
 
 function tick() {
   if (!ov.hover) ov.remaining--;
@@ -329,7 +348,7 @@ ipcMain.on('overlay:videoSize', (_e, { w, h }) => {
   store.save(settings);
   if (ov.visible && ov.s === settings && settings.lockAspect) {
     const r = cardRect(settings, ov.showCamera, ov.showControls);
-    overlayWin.setBounds({ x: r.x - SHADOW, y: r.y - SHADOW, width: r.width + 2 * SHADOW, height: r.height + 2 * SHADOW });
+    overlayWin.setBounds(windowBounds(r, settings));
     send(overlayWin, 'overlay:camH', r.camH);
   }
 });
@@ -469,6 +488,8 @@ function cleanSettings(incoming) {
   s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
   s.showSeconds = Math.max(5, Math.min(600, parseInt(s.showSeconds, 10) || 60));
   if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = store.DEFAULTS.accent;
+  if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
+  if (!['none', 'soft', 'strong'].includes(s.shadowStrength)) s.shadowStrength = store.DEFAULTS.shadowStrength;
   s.tokenEnc = settings.tokenEnc;
   s.tokenPlain = settings.tokenPlain;
   delete s.hasToken;

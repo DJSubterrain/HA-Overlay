@@ -28,6 +28,8 @@ const DEFAULTS = {
   hotkeyContent: 'both', // both | controls | camera
 
   accent: '#4fc3f7',
+  frameStyle: 'glow',    // none | minimal | accent | glow | gradient | bezel
+  shadowStrength: 'strong', // none | soft | strong
   openAtLogin: false,
 };
 

@@ -60,6 +60,8 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   renderHotkey();
   renderDisplays();
   renderSwatches();
+  renderFrames();
+  renderShadows();
 
   $('testConn').onclick = () => loadEntities(true);
   $('tokenHelp').onclick = (e) => { e.preventDefault(); api.send('app:openExternal', ($('haUrl').value || S.haUrl).replace(/\/+$/, '') + '/profile/security'); };
@@ -447,6 +449,37 @@ function renderSwatches() {
   pick.title = 'Custom colour';
   pick.oninput = () => { S.accent = pick.value; setAccent(pick.value); markDirty(); };
   box.appendChild(pick);
+}
+
+// --------------------------------------------------------------------------- frame & shadow
+
+const FRAMES = [
+  ['none', 'None'], ['minimal', 'Minimal'], ['accent', 'Accent'],
+  ['glow', 'Glow'], ['gradient', 'Gradient'], ['bezel', 'Bezel'],
+];
+
+function renderFrames() {
+  const box = $('frames');
+  box.innerHTML = '';
+  for (const [k, label] of FRAMES) {
+    const b = document.createElement('button');
+    b.className = 'fp' + (S.frameStyle === k ? ' on' : '') + (k === 'bezel' ? ' frame-bezel-preview' : '');
+    b.innerHTML = `<div class="card frame-${k} shadow-${S.shadowStrength}"><div class="shot"></div><div class="row-t"></div></div><span>${label}</span>`;
+    b.onclick = () => { S.frameStyle = k; renderFrames(); markDirty(); };
+    box.appendChild(b);
+  }
+}
+
+function renderShadows() {
+  const box = $('shadows');
+  box.innerHTML = '';
+  for (const [k, label] of [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']]) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.className = S.shadowStrength === k ? 'on' : '';
+    b.onclick = () => { S.shadowStrength = k; renderShadows(); renderFrames(); markDirty(); };
+    box.appendChild(b);
+  }
 }
 
 // --------------------------------------------------------------------------- save
