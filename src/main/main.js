@@ -1,0 +1,740 @@
+'use strict';
+const {
+  app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, nativeTheme, dialog,
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+const store = require('./settings');
+const { HaClient } = require('./ha');
+const controls = require('./controls');
+
+const ASSETS = path.join(__dirname, '..', '..', 'assets');
+const RENDERER = path.join(__dirname, '..', 'renderer');
+const PRELOAD = path.join(__dirname, '..', 'preload.js');
+const isMac = process.platform === 'darwin';
+const isLinux = process.platform === 'linux';
+
+const MARGIN = 24;       // gap from the screen edge for corner placement
+const SHADOW = 14;       // transparent padding around the card for its shadow
+const TILE_H = 76, TILE_GAP = 8, GRID_PAD = 10, CTRL_HEAD = 46;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+let settings = null;
+let tray = null;
+let overlayWin = null;
+let settingsWin = null;
+let positionWin = null;
+let ha = null;
+let haStatus = 'Not connected';
+let registeredHotkey = null;
+
+// overlay state
+const ov = {
+  visible: false,
+  mode: null,         // 'ring' | 'hotkey' | 'test'
+  gen: 0,
+  remaining: 0,
+  hover: false,
+  timer: null,
+  showCamera: false,
+  showControls: false,
+  s: null,            // settings used for the current showing (preview uses unsaved ones)
+  subId: null,
+  sessionId: null,
+  queued: [],
+};
+
+nativeTheme.themeSource = 'dark';
+
+// ---------------------------------------------------------------------------- helpers
+
+function displayFor(s) {
+  const all = screen.getAllDisplays();
+  return all.find((d) => d.id === s.placement.displayId) || screen.getPrimaryDisplay();
+}
+
+function controlsHeight(s, n) {
+  if (!n) return 0;
+  const cols = Math.max(1, Math.min(8, s.controlsColumns || 4));
+  const rows = Math.ceil(n / cols);
+  return rows * TILE_H + (rows - 1) * TILE_GAP + GRID_PAD * 2;
+}
+
+/** Card rectangle (without shadow padding) for the camera area and/or controls. */
+function cardRect(s, showCamera, showControls) {
+  const wa = displayFor(s).workArea;
+  const p = s.placement;
+  let w = Math.max(220, Math.min(p.width || 360, wa.width - 2 * SHADOW));
+  let camH = s.lockAspect && s.aspect[0] > 0
+    ? Math.round((w * s.aspect[1]) / s.aspect[0])
+    : Math.max(160, p.height || 480);
+  const ctrlH = showControls ? controlsHeight(s, s.controls.length) + (showCamera ? 0 : CTRL_HEAD) : 0;
+  let h = (showCamera ? camH : 0) + ctrlH;
+  const maxH = wa.height - 2 * SHADOW;
+  if (h > maxH && showCamera) {
+    camH = Math.max(120, camH - (h - maxH));
+    h = camH + ctrlH;
+  }
+  let x = p.x < 0 ? wa.x + wa.width - w - MARGIN : wa.x + p.x;
+  let y = p.y < 0 ? wa.y + wa.height - h - MARGIN : wa.y + p.y;
+  x = Math.max(wa.x + SHADOW, Math.min(x, wa.x + wa.width - w - SHADOW));
+  y = Math.max(wa.y + SHADOW, Math.min(y, wa.y + wa.height - h - SHADOW));
+  return { x, y, width: w, height: h, camH };
+}
+
+function cameraRect(s) {
+  const r = cardRect(s, true, false);
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}
+
+function token() {
+  return store.getToken(settings);
+}
+
+function watchList() {
+  return [settings.chimeEntity, ...settings.controls.map((c) => c.entity_id)].filter(Boolean);
+}
+
+function send(win, channel, data) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, data);
+}
+
+// ---------------------------------------------------------------------------- Home Assistant
+
+function startHa() {
+  if (ha) ha.stop();
+  ha = null;
+  const t = token();
+  if (!t) {
+    setStatus('No access token – open Settings');
+    return;
+  }
+  ha = new HaClient(settings.haUrl, t);
+  ha.on('status', setStatus);
+  ha.on('state', (id, st, changed) => {
+    if (id === settings.chimeEntity && changed && !['unavailable', 'unknown', ''].includes(st.state)) {
+      ring();
+    }
+    if (settings.controls.some((c) => c.entity_id === id)) pushControls();
+  });
+  ha.start(watchList());
+}
+
+function setStatus(s) {
+  haStatus = s;
+  if (tray) {
+    tray.setToolTip('HA Overlay – ' + s);
+    buildTrayMenu();
+  }
+  send(settingsWin, 'settings:status', s);
+}
+
+function describeControls(s) {
+  return s.controls.map((c) => controls.describe(c, ha && ha.states[c.entity_id]));
+}
+
+function pushControls() {
+  if (!ov.visible || !ov.showControls) return;
+  send(overlayWin, 'overlay:controls', describeControls(ov.s));
+}
+
+// ---------------------------------------------------------------------------- overlay window
+
+function createOverlay() {
+  overlayWin = new BrowserWindow({
+    width: 400,
+    height: 560,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    alwaysOnTop: true,
+    type: isMac ? 'panel' : undefined,
+    webPreferences: {
+      preload: PRELOAD,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  if (isMac) overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.loadFile(path.join(RENDERER, 'overlay.html'));
+  overlayWin.on('closed', () => { overlayWin = null; });
+}
+
+function showOverlay(mode, s, { showCamera, showControls }) {
+  if (!overlayWin) return;
+  showControls = showControls && s.controls.length > 0;
+  if (!showCamera && !showControls) showCamera = true;
+  const r = cardRect(s, showCamera, showControls);
+  overlayWin.setBounds({
+    x: r.x - SHADOW, y: r.y - SHADOW, width: r.width + 2 * SHADOW, height: r.height + 2 * SHADOW,
+  });
+
+  const restartCamera = !(ov.visible && ov.showCamera && showCamera);
+  if (restartCamera) {
+    ov.gen++;
+    endSession();
+  }
+  Object.assign(ov, { visible: true, mode, s, showCamera, showControls, hover: false });
+  ov.remaining = mode === 'hotkey' ? 0 : Math.max(5, s.showSeconds || 60);
+
+  send(overlayWin, 'overlay:show', {
+    gen: ov.gen,
+    restartCamera,
+    mode,
+    showCamera,
+    showControls,
+    camH: r.camH,
+    columns: Math.max(1, Math.min(8, s.controlsColumns || 4)),
+    controls: describeControls(s),
+    title: s.title || 'Front Door',
+    audio: !!s.streamAudio,
+    chime: mode === 'ring' && !!s.playChime,
+    seconds: ov.remaining,
+    accent: s.accent,
+    hotkeyHint: mode === 'hotkey' ? prettyAccel(s.hotkey) : '',
+    platform: process.platform,
+  });
+
+  overlayWin.showInactive();
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  overlayWin.moveTop();
+
+  clearInterval(ov.timer);
+  ov.timer = null;
+  if (ov.remaining > 0) ov.timer = setInterval(tick, 1000);
+}
+
+function tick() {
+  if (!ov.hover) ov.remaining--;
+  send(overlayWin, 'overlay:countdown', { remaining: ov.remaining, paused: ov.hover });
+  if (ov.remaining <= 0) hideOverlay();
+}
+
+function hideOverlay() {
+  clearInterval(ov.timer);
+  ov.timer = null;
+  ov.gen++;
+  ov.visible = false;
+  ov.mode = null;
+  endSession();
+  send(overlayWin, 'overlay:hide');
+  if (overlayWin) overlayWin.hide();
+}
+
+function ring() {
+  const s = settings;
+  if (!s.cameraEntity) return;
+  showOverlay('ring', s, { showCamera: true, showControls: !!s.showControlsOnRing });
+}
+
+function toggleFromHotkey() {
+  if (ov.visible) {
+    hideOverlay();
+    return;
+  }
+  const c = settings.hotkeyContent || 'both';
+  showOverlay('hotkey', settings, {
+    showCamera: c !== 'controls' && !!settings.cameraEntity,
+    showControls: c !== 'camera',
+  });
+}
+
+// ---------------------------------------------------------------------------- WebRTC signalling
+
+async function endSession() {
+  const id = ov.subId;
+  ov.subId = null;
+  ov.sessionId = null;
+  ov.queued = [];
+  if (id != null && ha) await ha.unsubscribe(id);
+}
+
+function sendCandidate(camera, sessionId, candidate) {
+  if (!ha) return;
+  ha.call({ type: 'camera/webrtc/candidate', entity_id: camera, session_id: sessionId, candidate })
+    .catch(() => {});
+}
+
+ipcMain.handle('webrtc:getConfig', async (_e, { gen }) => {
+  if (!ha || !ha.connected) throw new Error('not connected to Home Assistant');
+  if (gen !== ov.gen) throw new Error('stale');
+  return ha.call({ type: 'camera/webrtc/get_client_config', entity_id: ov.s.cameraEntity });
+});
+
+ipcMain.on('webrtc:offer', async (_e, { gen, sdp }) => {
+  if (gen !== ov.gen || !ha) return;
+  await endSession();
+  const camera = ov.s.cameraEntity;
+  try {
+    ov.subId = await ha.subscribe(
+      { type: 'camera/webrtc/offer', entity_id: camera, offer: sdp },
+      (ev) => {
+        if (gen !== ov.gen) return;
+        if (ev && ev.type === 'session') {
+          ov.sessionId = ev.session_id;
+          ov.queued.forEach((c) => sendCandidate(camera, ov.sessionId, c));
+          ov.queued = [];
+          return;
+        }
+        send(overlayWin, 'webrtc:event', { gen, event: ev });
+      }
+    );
+  } catch (e) {
+    send(overlayWin, 'webrtc:event', { gen, event: { type: 'error', message: e.message } });
+  }
+});
+
+ipcMain.on('webrtc:candidate', (_e, { gen, candidate }) => {
+  if (gen !== ov.gen) return;
+  if (ov.sessionId) sendCandidate(ov.s.cameraEntity, ov.sessionId, candidate);
+  else ov.queued.push(candidate);
+});
+
+ipcMain.handle('camera:snapshot', async () => {
+  if (!ha) throw new Error('not connected to Home Assistant');
+  return ha.snapshot(ov.s.cameraEntity);
+});
+
+ipcMain.on('overlay:close', () => hideOverlay());
+ipcMain.on('overlay:hover', (_e, v) => {
+  ov.hover = !!v;
+  if (ov.timer) send(overlayWin, 'overlay:countdown', { remaining: ov.remaining, paused: ov.hover });
+});
+
+ipcMain.on('overlay:videoSize', (_e, { w, h }) => {
+  if (!(w >= 160 && h >= 160)) return;
+  const g = gcd(w, h);
+  const aw = w / g, ah = h / g;
+  if (aw === settings.aspect[0] && ah === settings.aspect[1]) return;
+  settings.aspect = [aw, ah];
+  store.save(settings);
+  if (ov.visible && ov.s === settings && settings.lockAspect) {
+    const r = cardRect(settings, ov.showCamera, ov.showControls);
+    overlayWin.setBounds({ x: r.x - SHADOW, y: r.y - SHADOW, width: r.width + 2 * SHADOW, height: r.height + 2 * SHADOW });
+    send(overlayWin, 'overlay:camH', r.camH);
+  }
+});
+
+ipcMain.handle('control:action', async (_e, { entity_id, op, value }) => {
+  if (!ha || !ha.connected) throw new Error('Not connected to Home Assistant');
+  const allowed = (ov.s || settings).controls.some((c) => c.entity_id === entity_id);
+  if (!allowed) throw new Error('Not one of your controls');
+  const a = controls.actionFor(entity_id, ha.states[entity_id], op, value);
+  if (!a) return false;
+  await ha.callService(a[0], a[1], entity_id, a[2]);
+  return true;
+});
+
+function gcd(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return Math.max(1, a);
+}
+
+// ---------------------------------------------------------------------------- hotkey
+
+function registerHotkey(accel) {
+  if (registeredHotkey) {
+    try { globalShortcut.unregister(registeredHotkey); } catch {}
+    registeredHotkey = null;
+  }
+  if (!accel) return true;
+  try {
+    const ok = globalShortcut.register(accel, toggleFromHotkey);
+    if (ok) registeredHotkey = accel;
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function prettyAccel(a) {
+  if (!a) return '';
+  return a
+    .replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl')
+    .replace(/Command/g, '⌘')
+    .replace(/Control/g, isMac ? '⌃' : 'Ctrl')
+    .replace(/Alt/g, isMac ? '⌥' : 'Alt')
+    .replace(/Shift/g, isMac ? '⇧' : 'Shift')
+    .replace(/Super/g, isLinux ? 'Super' : 'Win');
+}
+
+// ---------------------------------------------------------------------------- settings window
+
+function openSettings(section) {
+  if (settingsWin) {
+    settingsWin.show();
+    settingsWin.focus();
+    if (section) send(settingsWin, 'settings:goto', section);
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 980,
+    height: 780,
+    minWidth: 760,
+    minHeight: 560,
+    title: 'HA Overlay – Settings',
+    backgroundColor: '#0f1116',
+    autoHideMenuBar: true,
+    icon: path.join(ASSETS, 'icon.png'),
+    show: false,
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true },
+  });
+  settingsWin.setMenu(null);
+  settingsWin.loadFile(path.join(RENDERER, 'settings.html'), section ? { hash: section } : undefined);
+  settingsWin.once('ready-to-show', () => settingsWin.show());
+  settingsWin.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(settingsWin, {
+      type: 'question',
+      buttons: ['Discard changes', 'Keep editing'],
+      defaultId: 1,
+      cancelId: 1,
+      message: 'You have unsaved changes.',
+      detail: 'Close Settings without saving them?',
+    });
+    if (choice === 0) e.preventDefault();
+  });
+  settingsWin.on('closed', () => {
+    settingsWin = null;
+    registerHotkey(settings.hotkey); // in case recording paused it
+    if (isMac) app.dock && app.dock.hide();
+  });
+  if (isMac && app.dock) app.dock.show();
+}
+
+function displaysInfo() {
+  const primary = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, i) => ({
+    id: d.id,
+    index: i + 1,
+    label: d.label || '',
+    width: d.size.width,
+    height: d.size.height,
+    scale: d.scaleFactor,
+    primary: d.id === primary,
+  }));
+}
+
+ipcMain.handle('settings:get', () => ({
+  settings: store.publicCopy(settings),
+  displays: displaysInfo(),
+  platform: process.platform,
+  status: haStatus,
+  version: app.getVersion(),
+  openAtLogin: getOpenAtLogin(),
+  hotkeyRegistered: !!registeredHotkey,
+  wayland: isLinux && !!process.env.WAYLAND_DISPLAY,
+}));
+
+ipcMain.handle('settings:entities', async (_e, { haUrl, token: t }) => {
+  const useToken = t || token();
+  if (!useToken) throw new Error('Enter an access token first.');
+  const states = await HaClient.fetchStates(haUrl || settings.haUrl, useToken);
+  return states.map((st) => ({
+    entity_id: st.entity_id,
+    name: (st.attributes && st.attributes.friendly_name) || st.entity_id,
+    domain: controls.domainOf(st.entity_id),
+    state: st.state,
+    icon: controls.iconFor(st.entity_id, st),
+    controllable: !!controls.KINDS[controls.domainOf(st.entity_id)],
+  })).sort((a, b) => a.name.localeCompare(b.name));
+});
+
+ipcMain.handle('settings:iconFor', (_e, { entity_id, icon }) => controls.iconFor(entity_id, null, icon));
+
+function cleanSettings(incoming) {
+  const s = store.merge(store.DEFAULTS, { ...settings, ...incoming });
+  s.haUrl = String(s.haUrl || '').trim().replace(/\/+$/, '');
+  s.controls = (s.controls || [])
+    .filter((c) => c && typeof c.entity_id === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity_id))
+    .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || '') }));
+  s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
+  s.showSeconds = Math.max(5, Math.min(600, parseInt(s.showSeconds, 10) || 60));
+  if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = store.DEFAULTS.accent;
+  s.tokenEnc = settings.tokenEnc;
+  s.tokenPlain = settings.tokenPlain;
+  delete s.hasToken;
+  return s;
+}
+
+ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, openAtLogin }) => {
+  const next = cleanSettings(incoming);
+  if (newToken) store.setToken(next, newToken.trim());
+
+  const reconnect = next.haUrl !== settings.haUrl || newToken || !ha;
+  settings = next;
+  store.save(settings);
+  setOpenAtLogin(!!openAtLogin);
+
+  const hotkeyOk = registerHotkey(settings.hotkey);
+  if (reconnect) startHa();
+  else if (ha) ha.setWatch(watchList());
+  buildTrayMenu();
+  return { ok: true, hotkeyOk };
+});
+
+ipcMain.on('settings:test', (_e, incoming) => {
+  const s = cleanSettings(incoming);
+  hideOverlay();
+  showOverlay('test', s, { showCamera: !!s.cameraEntity, showControls: !!s.showControlsOnRing });
+  if (ha) ha.setWatch([...new Set([...watchList(), ...s.controls.map((c) => c.entity_id)])]);
+});
+
+ipcMain.on('settings:pauseHotkey', () => registerHotkey(null));
+ipcMain.on('settings:resumeHotkey', () => registerHotkey(settings.hotkey));
+
+ipcMain.handle('settings:tryHotkey', (_e, accel) => {
+  // Check an accelerator can be registered without keeping it.
+  if (!accel) return true;
+  try {
+    const ok = globalShortcut.register(accel, () => {});
+    if (ok) globalShortcut.unregister(accel);
+    return ok;
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.on('settings:identify', () => identifyDisplays());
+
+ipcMain.on('app:openExternal', (_e, url) => {
+  if (/^https?:\/\//i.test(String(url))) shell.openExternal(url);
+});
+
+ipcMain.handle('settings:position', (_e, incoming) => openPosition(cleanSettings(incoming)));
+
+// ---------------------------------------------------------------------------- position frame
+
+let positionResolve = null;
+
+function openPosition(s) {
+  return new Promise((resolve) => {
+    if (positionWin) positionWin.close();
+    hideOverlay();
+    const r = cameraRect(s);
+    positionWin = new BrowserWindow({
+      ...r,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      resizable: true,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      minWidth: 220,
+      minHeight: 160,
+      webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true },
+    });
+    if (s.lockAspect && s.aspect[0] > 0) positionWin.setAspectRatio(s.aspect[0] / s.aspect[1]);
+    positionWin.setAlwaysOnTop(true, 'screen-saver');
+    positionWin.loadFile(path.join(RENDERER, 'position.html'));
+    positionResolve = (bounds) => {
+      positionResolve = null;
+      resolve(bounds ? placementFrom(bounds, s) : null);
+    };
+    positionWin._settings = s;
+    const report = () => send(positionWin, 'position:info', positionInfo());
+    positionWin.on('move', report);
+    positionWin.on('resize', report);
+    positionWin.webContents.on('did-finish-load', report);
+    positionWin.on('closed', () => {
+      positionWin = null;
+      if (positionResolve) positionResolve(null);
+    });
+  });
+}
+
+function positionInfo() {
+  if (!positionWin) return null;
+  const b = positionWin.getBounds();
+  const d = screen.getDisplayMatching(b);
+  const all = screen.getAllDisplays();
+  const s = positionWin._settings;
+  return {
+    width: b.width,
+    height: b.height,
+    display: all.findIndex((x) => x.id === d.id) + 1,
+    primary: d.id === screen.getPrimaryDisplay().id,
+    locked: !!s.lockAspect,
+    controlsNote: s.controls.length ? 'Quick controls appear below this area' : '',
+    accent: s.accent,
+  };
+}
+
+function placementFrom(b, s) {
+  const d = screen.getDisplayMatching(b);
+  const wa = d.workArea;
+  const atRight = Math.abs(wa.x + wa.width - (b.x + b.width) - MARGIN) <= 2;
+  const atBottom = Math.abs(wa.y + wa.height - (b.y + b.height) - MARGIN) <= 2;
+  return {
+    displayId: d.id,
+    x: atRight && atBottom ? -1 : Math.max(0, b.x - wa.x),
+    y: atRight && atBottom ? -1 : Math.max(0, b.y - wa.y),
+    width: b.width,
+    height: s.lockAspect ? Math.round((b.width * s.aspect[1]) / s.aspect[0]) : b.height,
+  };
+}
+
+ipcMain.on('position:snap', (_e, corner) => {
+  if (!positionWin) return;
+  const b = positionWin.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  const left = corner.includes('left'), top = corner.includes('top');
+  positionWin.setBounds({
+    ...b,
+    x: left ? wa.x + MARGIN : wa.x + wa.width - b.width - MARGIN,
+    y: top ? wa.y + MARGIN : wa.y + wa.height - b.height - MARGIN,
+  });
+});
+
+ipcMain.on('position:done', (_e, save) => {
+  if (!positionWin) return;
+  const b = positionWin.getBounds();
+  const resolve = positionResolve;
+  positionResolve = null;
+  positionWin.close();
+  if (resolve) resolve(save ? b : null);
+});
+
+// ---------------------------------------------------------------------------- identify monitors
+
+function identifyDisplays() {
+  screen.getAllDisplays().forEach((d, i) => {
+    const size = 220;
+    const w = new BrowserWindow({
+      x: Math.round(d.bounds.x + (d.bounds.width - size) / 2),
+      y: Math.round(d.bounds.y + (d.bounds.height - size) / 2),
+      width: size,
+      height: size,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      resizable: false,
+      skipTaskbar: true,
+      focusable: false,
+      alwaysOnTop: true,
+      hasShadow: false,
+      webPreferences: { contextIsolation: true, sandbox: true },
+    });
+    w.setAlwaysOnTop(true, 'screen-saver');
+    w.loadFile(path.join(RENDERER, 'identify.html'), { query: { n: String(i + 1), accent: settings.accent } });
+    w.showInactive();
+    setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 2600);
+  });
+}
+
+// ---------------------------------------------------------------------------- start at login
+
+function linuxAutostartFile() {
+  return path.join(app.getPath('home'), '.config', 'autostart', 'ha-overlay.desktop');
+}
+
+function getOpenAtLogin() {
+  if (isLinux) return fs.existsSync(linuxAutostartFile());
+  return app.getLoginItemSettings().openAtLogin;
+}
+
+function setOpenAtLogin(on) {
+  settings.openAtLogin = on;
+  if (isLinux) {
+    const f = linuxAutostartFile();
+    if (on) {
+      const exec = process.env.APPIMAGE || process.execPath;
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=HA Overlay\nExec="${exec}"\nX-GNOME-Autostart-enabled=true\n`);
+    } else if (fs.existsSync(f)) {
+      fs.unlinkSync(f);
+    }
+    return;
+  }
+  app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true });
+}
+
+// ---------------------------------------------------------------------------- tray
+
+function trayImage() {
+  if (isMac) {
+    const img = nativeImage.createFromPath(path.join(ASSETS, 'trayTemplate.png'));
+    img.setTemplateImage(true);
+    return img;
+  }
+  return nativeImage.createFromPath(path.join(ASSETS, process.platform === 'win32' ? 'tray.ico' : 'tray.png'));
+}
+
+function buildTrayMenu() {
+  if (!tray) return;
+  const hk = prettyAccel(settings.hotkey);
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Show front door',
+      enabled: !!settings.cameraEntity,
+      click: () => showOverlay('hotkey', settings, { showCamera: true, showControls: true }),
+    },
+    {
+      label: 'Quick controls' + (hk ? `\t${hk}` : ''),
+      enabled: settings.controls.length > 0,
+      click: () => showOverlay('hotkey', settings, { showCamera: false, showControls: true }),
+    },
+    { type: 'separator' },
+    { label: 'Settings…', click: () => openSettings() },
+    { label: 'Set position…', click: () => openSettings('placement') },
+    { type: 'separator' },
+    { label: haStatus, enabled: false },
+    { label: 'Quit HA Overlay', click: () => app.quit() },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray() {
+  tray = new Tray(trayImage());
+  tray.setToolTip('HA Overlay');
+  if (!isMac) {
+    tray.on('click', () => (ov.visible ? hideOverlay() : toggleFromHotkey()));
+  }
+  buildTrayMenu();
+}
+
+// ---------------------------------------------------------------------------- app lifecycle
+
+app.on('second-instance', () => openSettings());
+
+app.whenReady().then(() => {
+  if (isMac && app.dock) app.dock.hide();
+  settings = store.load();
+  if (settings._importedLegacy) store.save(settings);
+  createTray();
+  createOverlay();
+  registerHotkey(settings.hotkey);
+  startHa();
+  if (!token()) openSettings('connection');
+
+  screen.on('display-removed', () => { if (ov.visible) hideOverlay(); });
+});
+
+app.on('window-all-closed', (e) => {
+  // Keep running in the tray.
+  if (e && e.preventDefault) e.preventDefault();
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (ha) ha.stop();
+});

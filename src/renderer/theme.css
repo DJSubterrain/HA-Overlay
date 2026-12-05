@@ -1,0 +1,27 @@
+:root {
+  --accent: #4fc3f7;
+  --bg: #0f1116;
+  --panel: #161a22;
+  --panel-2: #1c212b;
+  --line: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .14);
+  --text: #e9edf3;
+  --muted: #9aa4b2;
+  --danger: #ff6b5e;
+  --ok: #4cd18a;
+  --radius: 16px;
+  --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, Ubuntu, Cantarell, "Noto Sans", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; }
+
+svg.mdi { width: 1em; height: 1em; fill: currentColor; display: block; }

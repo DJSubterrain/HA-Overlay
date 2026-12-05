@@ -1,0 +1,29 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const ON = new Set([
+  'overlay:show', 'overlay:hide', 'overlay:countdown', 'overlay:controls', 'overlay:camH',
+  'webrtc:event', 'settings:status', 'settings:goto', 'position:info',
+]);
+const SEND = new Set([
+  'webrtc:offer', 'webrtc:candidate', 'overlay:close', 'overlay:hover', 'overlay:videoSize',
+  'settings:test', 'settings:identify', 'settings:pauseHotkey', 'settings:resumeHotkey',
+  'app:openExternal', 'position:snap', 'position:done',
+]);
+const INVOKE = new Set([
+  'webrtc:getConfig', 'camera:snapshot', 'control:action', 'settings:get', 'settings:entities',
+  'settings:save', 'settings:position', 'settings:tryHotkey', 'settings:iconFor',
+]);
+
+contextBridge.exposeInMainWorld('api', {
+  on(channel, cb) {
+    if (ON.has(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
+  },
+  send(channel, data) {
+    if (SEND.has(channel)) ipcRenderer.send(channel, data);
+  },
+  invoke(channel, data) {
+    if (!INVOKE.has(channel)) return Promise.reject(new Error('blocked'));
+    return ipcRenderer.invoke(channel, data);
+  },
+});

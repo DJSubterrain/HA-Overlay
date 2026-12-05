@@ -1,45 +1,64 @@
-# HA Overlay – Doorbell Overlay for Windows
+# HA Overlay
 
-A small Windows tray app that pops up a live picture-in-picture of your video doorbell when someone presses it, then hides itself again. It uses [Home Assistant](https://www.home-assistant.io/) to know when the bell is pressed and to stream the video.
+A small tray app for **Windows, macOS and Linux** that pops up a live picture-in-picture of your video doorbell when someone presses it, with a grid of **quick controls** (lights, switches, scenes, locks…) you can also open from anywhere with a keyboard shortcut. It uses [Home Assistant](https://www.home-assistant.io/) for everything.
 
-- Stays hidden until the doorbell rings, then appears on top of your windows **without stealing focus**
-- Live video via Home Assistant's WebRTC (falls back to a refreshing still if a camera doesn't support it)
-- Choose the monitor, then **drag a frame** to place and size the overlay, or snap it to a corner
-- Remembers the camera's shape and keeps the overlay in proportion
-- Countdown that pauses while your mouse is over it, a close button and a sound toggle
-- Optional chime on the PC and start with Windows
+- Stays out of the way until the doorbell rings, then appears on top of your windows **without stealing focus**
+- Live video through Home Assistant's WebRTC (falls back to a refreshing still if a camera doesn't support it)
+- **Quick controls**: add lights, switches, fans, scenes, scripts, buttons, locks, covers, media players and sensors; choose 1–6 columns; drag to reorder; rename
+  - lights show their colour and brightness; **scroll over a light to dim or brighten it**
+  - locks need a second tap, so a stray click can't unlock the door
+- **Global shortcut** (default `Ctrl+Alt+D`, `⌘⌥D` on a Mac) to show/hide the camera and controls
+- Pick the monitor, then **drag a frame** to place and size it, or snap it to a corner; keeps the camera's shape
+- Countdown that pauses while your mouse is over it; optional chime; start at login; accent colour
 
 ## Download
 
-Get `DoorbellOverlay-win-x64.zip` from the [Releases](../../releases) page (or from the latest run on the [Actions](../../actions) tab). It is self-contained: nothing else needs installing on Windows 10/11 x64.
+Get the latest build from the [Releases](../../releases) page:
 
-The exe isn't code-signed, so Windows SmartScreen may warn on first run: choose **More info → Run anyway**.
+| System | File |
+|---|---|
+| Windows 10/11 | `…-win-setup.exe` (installer) or `…-win-portable.exe` (no install) |
+| macOS (Apple Silicon) | `…-mac-arm64.dmg` |
+| macOS (Intel) | `…-mac-x64.dmg` |
+| Linux | `….AppImage` (any distro) or `….deb` (Debian, Ubuntu, Mint) |
+
+The app isn't code-signed, so the first launch needs one extra step:
+
+- **Windows:** SmartScreen may say "Windows protected your PC" – choose **More info → Run anyway**.
+- **macOS:** open the app once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
+- **Linux (AppImage):** make it executable (`chmod +x HA-Overlay-*.AppImage`) and run it.
 
 ## Setup
 
-1. Run `DoorbellOverlay.exe`. The Settings window opens.
-2. Enter your Home Assistant address (e.g. `http://homeassistant.local:8123`, or your external https address to use it away from home).
-3. In Home Assistant, open your profile → **Security** → **Long-lived access tokens**, create a token and paste it in. It's stored encrypted for your Windows account (DPAPI).
-4. Click **Test connection**, then pick the doorbell press entity (e.g. `event.front_door_chime`) and the camera entity.
-5. Pick a monitor and click **Set position…** to drag the frame into place. **Identify monitors** shows a number on each screen.
-6. Click **Test overlay**, tick **Start with Windows** if wanted, and **Save**.
+1. Start the app. Settings opens the first time.
+2. **Connection:** enter your Home Assistant address (e.g. `http://homeassistant.local:8123`, or your external https address to use it away from home) and a **long-lived access token** (your HA profile › Security). The token is encrypted with your system keychain. Click **Test connection**.
+3. **Doorbell:** pick the entity that changes when the button is pressed (e.g. `event.front_door_chime`) and the camera.
+4. **Quick controls:** search and add the things you want buttons for, choose the number of columns.
+5. **Shortcut:** click the key box and press your combination.
+6. **Placement:** choose a monitor and click **Set position…** to drag the frame into place.
+7. Click **Preview** to try it, then **Save**.
 
-The tray icon menu has **Show front door now**, **Set position…**, **Settings…** and **Exit**; double-click it to view the camera any time.
+The tray icon menu has **Show front door**, **Quick controls**, **Settings…** and **Quit**. On Windows and Linux, clicking the tray icon toggles the overlay too.
 
 ## Notes
 
 - Battery doorbells (e.g. Nest) take a few seconds to wake and start streaming.
 - It shows over normal and borderless-windowed apps, not over exclusive-fullscreen games.
-- Settings live in `%APPDATA%\DoorbellOverlay\`.
+- **Linux on Wayland:** desktops don't let apps register global shortcuts or position their own windows, so use the tray icon; an X11 session gets the full experience.
+- Settings live in the app's data folder (`%APPDATA%\HA Overlay` on Windows, `~/Library/Application Support/HA Overlay` on macOS, `~/.config/HA Overlay` on Linux).
+- On Windows, the first run picks up the non-secret settings of the older *Doorbell Overlay* app if it finds them; you only need to enter your token again.
 
 ## Building
 
-Requires the .NET 8 SDK.
+Requires Node.js 22 or newer.
 
 ```
-dotnet publish -c Release --self-contained true -p:Shareable=true -o publish
+npm ci
+node node_modules/electron/install.js   # newer npm versions skip install scripts
+npm start                                # run it
+npm run dist                             # build installers for this system
 ```
 
-Without `-p:Shareable=true` the build uses the author's own Home Assistant defaults. Leave off `--self-contained true` for a ~1.3 MB exe that needs the .NET 8 Desktop Runtime.
+GitHub Actions builds Windows, macOS and Linux on every push to `main` (downloads on the Actions tab). Publishing a release with a tag like `v2.0.0` attaches the installers to it.
 
-GitHub Actions builds on every push to `main`. Push a tag like `v1.0.0` to publish a release with the zip attached.
+The original Windows-only version (C# / WinForms) is kept in [`legacy/`](legacy/).

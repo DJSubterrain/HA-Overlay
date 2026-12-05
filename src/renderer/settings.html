@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>HA Overlay – Settings</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="overlay.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand">
+    <img src="../../assets/icon.png" alt="">
+    <div><div class="brand-name">HA Overlay</div><div class="brand-ver" id="version"></div></div>
+  </div>
+  <nav id="nav">
+    <a href="#connection" data-ic="connection">Connection</a>
+    <a href="#doorbell" data-ic="doorbell">Doorbell</a>
+    <a href="#controls" data-ic="controls">Quick controls</a>
+    <a href="#shortcut" data-ic="keyboard">Shortcut</a>
+    <a href="#placement" data-ic="placement">Placement</a>
+    <a href="#general" data-ic="general">General</a>
+    <a href="#about" data-ic="about">About</a>
+  </nav>
+  <div class="conn"><span id="connDot" class="cdot"></span><span id="connText">Not connected</span></div>
+</aside>
+
+<main id="main">
+  <!-- Connection -->
+  <section id="connection" class="sec">
+    <h2>Connection</h2>
+    <p class="lead">Where your Home Assistant is, and the token the app signs in with.</p>
+    <div class="cardbox">
+      <label class="row">
+        <span class="lbl">Home Assistant address<small>Your local address, or your Home Assistant Link / https address to use it away from home</small></span>
+        <input id="haUrl" type="url" spellcheck="false" placeholder="http://homeassistant.local:8123">
+      </label>
+      <label class="row">
+        <span class="lbl">Long-lived access token<small>Stored encrypted with your system keychain</small></span>
+        <input id="token" type="password" spellcheck="false" placeholder="Paste the token here">
+      </label>
+      <div class="row">
+        <span class="lbl"></span>
+        <div class="inline">
+          <button id="testConn" class="btn">Test connection</button>
+          <a href="#" id="tokenHelp" class="link">Create a token (your profile › Security)</a>
+        </div>
+      </div>
+      <div class="row"><span class="lbl"></span><div id="connResult" class="note"></div></div>
+    </div>
+  </section>
+
+  <!-- Doorbell -->
+  <section id="doorbell" class="sec">
+    <h2>Doorbell</h2>
+    <p class="lead">When the doorbell is pressed, the camera pops up in your chosen corner.</p>
+    <div class="cardbox">
+      <label class="row">
+        <span class="lbl">Doorbell press<small>The entity that changes when the button is pressed, e.g. <code>event.front_door_chime</code></small></span>
+        <input id="chimeEntity" list="eventList" spellcheck="false" placeholder="event.front_door_chime">
+      </label>
+      <label class="row">
+        <span class="lbl">Camera</span>
+        <input id="cameraEntity" list="cameraList" spellcheck="false" placeholder="camera.front_door">
+      </label>
+      <label class="row">
+        <span class="lbl">Title</span>
+        <input id="title" placeholder="Front Door">
+      </label>
+      <label class="row">
+        <span class="lbl">Show for<small>Pauses while the mouse is over it</small></span>
+        <span class="inline"><input id="showSeconds" type="number" min="5" max="600" class="num"> seconds</span>
+      </label>
+      <label class="row switch-row"><span class="lbl">Play a chime on this computer</span><input id="playChime" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Start with the doorbell's sound on</span><input id="streamAudio" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Show quick controls under the camera<small>Handy for turning on the porch light</small></span><input id="showControlsOnRing" type="checkbox" class="switch"></label>
+    </div>
+    <datalist id="eventList"></datalist>
+    <datalist id="cameraList"></datalist>
+  </section>
+
+  <!-- Controls -->
+  <section id="controls" class="sec">
+    <h2>Quick controls</h2>
+    <p class="lead">Buttons for lights and other things, shown under the camera or on their own with your shortcut. Scroll over a light to dim it; locks need a second tap.</p>
+    <div class="cardbox">
+      <div class="row">
+        <span class="lbl">Columns</span>
+        <div id="cols" class="seg"></div>
+      </div>
+      <div id="ctrlList" class="ctrl-list"></div>
+      <div class="add">
+        <div class="search">
+          <span class="sicon" id="searchIcon"></span>
+          <input id="search" placeholder="Add a light, switch, scene, script, lock…" spellcheck="false" autocomplete="off">
+        </div>
+        <div id="chips" class="chips"></div>
+        <div id="results" class="results"></div>
+      </div>
+    </div>
+    <h3>Preview</h3>
+    <div class="preview-wrap"><div id="preview" class="grid preview"></div></div>
+  </section>
+
+  <!-- Shortcut -->
+  <section id="shortcut" class="sec">
+    <h2>Shortcut</h2>
+    <p class="lead">A keyboard shortcut that works from any app, to open and close the overlay.</p>
+    <div class="cardbox">
+      <div class="row">
+        <span class="lbl">Shortcut<small>Click, then press the keys. Backspace clears it.</small></span>
+        <div class="inline"><button id="hotkey" class="keycap"></button><span id="hotkeyMsg" class="note"></span></div>
+      </div>
+      <label class="row">
+        <span class="lbl">Shows</span>
+        <select id="hotkeyContent">
+          <option value="both">Camera and quick controls</option>
+          <option value="controls">Quick controls only</option>
+          <option value="camera">Camera only</option>
+        </select>
+      </label>
+      <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're on Wayland, where most desktops don't let apps use global shortcuts. Use the tray icon, or log in with an X11 session.</div></div>
+    </div>
+  </section>
+
+  <!-- Placement -->
+  <section id="placement" class="sec">
+    <h2>Placement</h2>
+    <p class="lead">Pick a monitor, then drag a frame to where the camera should appear.</p>
+    <div class="cardbox">
+      <label class="row">
+        <span class="lbl">Monitor</span>
+        <select id="display"></select>
+      </label>
+      <div class="row">
+        <span class="lbl"></span>
+        <div class="inline">
+          <button id="setPos" class="btn primary">Set position…</button>
+          <button id="corner" class="btn">Bottom-right corner</button>
+          <button id="identify" class="btn">Identify monitors</button>
+        </div>
+      </div>
+      <div class="row"><span class="lbl"></span><div id="placeInfo" class="note"></div></div>
+      <label class="row switch-row"><span class="lbl">Keep the camera's shape when resizing</span><input id="lockAspect" type="checkbox" class="switch"></label>
+      <div id="waylandPlace" class="row hidden"><span class="lbl"></span><div class="note warn">On Wayland your desktop decides where windows go, so the position may not be followed.</div></div>
+    </div>
+  </section>
+
+  <!-- General -->
+  <section id="general" class="sec">
+    <h2>General</h2>
+    <div class="cardbox">
+      <label class="row switch-row"><span class="lbl">Start when I log in</span><input id="openAtLogin" type="checkbox" class="switch"></label>
+      <div class="row">
+        <span class="lbl">Accent colour</span>
+        <div class="inline" id="swatches"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- About -->
+  <section id="about" class="sec">
+    <h2>About</h2>
+    <div class="cardbox about">
+      <p><b>HA Overlay</b> <span id="aboutVer"></span> – a doorbell picture-in-picture and quick controls for Home Assistant.</p>
+      <p><a href="#" class="link" data-url="https://github.com/DJSubterrain/HA-Overlay">github.com/DJSubterrain/HA-Overlay</a></p>
+      <p class="note">Icons: Material Design Icons (Apache 2.0).</p>
+    </div>
+  </section>
+  <div class="bottom-space"></div>
+</main>
+
+<footer class="bar-foot">
+  <span id="saveMsg" class="note"></span>
+  <span class="spacer"></span>
+  <button id="preview" class="btn">Preview</button>
+  <button id="save" class="btn primary">Save</button>
+</footer>
+
+<script src="ui-icons.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

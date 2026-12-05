@@ -1,0 +1,120 @@
+'use strict';
+const { app, safeStorage } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = {
+  haUrl: 'http://homeassistant.local:8123',
+  tokenEnc: '',
+  tokenPlain: '',
+  chimeEntity: '',
+  cameraEntity: '',
+  title: 'Front Door',
+
+  // Camera area: offset inside the display's work area. x/y of -1 = bottom-right corner.
+  placement: { displayId: null, x: -1, y: -1, width: 360, height: 480 },
+  lockAspect: true,
+  aspect: [3, 4],
+
+  showSeconds: 60,
+  playChime: true,
+  streamAudio: false,
+  showControlsOnRing: true,
+
+  controls: [],          // [{ entity_id, name, icon }]
+  controlsColumns: 4,
+
+  hotkey: 'CommandOrControl+Alt+D',
+  hotkeyContent: 'both', // both | controls | camera
+
+  accent: '#4fc3f7',
+  openAtLogin: false,
+};
+
+function file() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function merge(base, extra) {
+  const out = { ...base, ...extra };
+  out.placement = { ...base.placement, ...(extra.placement || {}) };
+  if (!Array.isArray(out.controls)) out.controls = [];
+  if (!Array.isArray(out.aspect) || out.aspect.length !== 2) out.aspect = [...base.aspect];
+  return out;
+}
+
+/** Settings from the old Windows-only app (non-secret parts only; its token is tied to that app). */
+function importLegacy() {
+  if (process.platform !== 'win32' || !process.env.APPDATA) return null;
+  const legacy = path.join(process.env.APPDATA, 'DoorbellOverlay', 'settings.json');
+  try {
+    const o = JSON.parse(fs.readFileSync(legacy, 'utf8'));
+    return {
+      haUrl: o.HaUrl || DEFAULTS.haUrl,
+      chimeEntity: o.ChimeEntity || '',
+      cameraEntity: o.CameraEntity || '',
+      title: o.Title || DEFAULTS.title,
+      showSeconds: o.ShowSeconds || DEFAULTS.showSeconds,
+      playChime: o.PlaySound !== false,
+      streamAudio: !!o.StreamAudio,
+      lockAspect: o.LockAspect !== false,
+      aspect: [o.AspectW || 3, o.AspectH || 4],
+      placement: { ...DEFAULTS.placement, width: o.Width || 360, height: o.Height || 480 },
+      _importedLegacy: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function load() {
+  try {
+    return merge(DEFAULTS, JSON.parse(fs.readFileSync(file(), 'utf8')));
+  } catch {
+    const legacy = importLegacy();
+    return merge(DEFAULTS, legacy || {});
+  }
+}
+
+function save(s) {
+  const copy = { ...s };
+  delete copy._importedLegacy;
+  fs.mkdirSync(path.dirname(file()), { recursive: true });
+  fs.writeFileSync(file(), JSON.stringify(copy, null, 2));
+}
+
+function getToken(s) {
+  if (s.tokenEnc && safeStorage.isEncryptionAvailable()) {
+    try {
+      return safeStorage.decryptString(Buffer.from(s.tokenEnc, 'base64'));
+    } catch {
+      return '';
+    }
+  }
+  return s.tokenPlain || '';
+}
+
+function setToken(s, token) {
+  if (!token) {
+    s.tokenEnc = '';
+    s.tokenPlain = '';
+  } else if (safeStorage.isEncryptionAvailable()) {
+    s.tokenEnc = safeStorage.encryptString(token).toString('base64');
+    s.tokenPlain = '';
+  } else {
+    // No system keyring available (some Linux desktops): fall back to the settings file.
+    s.tokenEnc = '';
+    s.tokenPlain = token;
+  }
+}
+
+/** Settings safe to send to a renderer (no token). */
+function publicCopy(s) {
+  const c = JSON.parse(JSON.stringify(s));
+  delete c.tokenEnc;
+  delete c.tokenPlain;
+  c.hasToken = !!getToken(s);
+  return c;
+}
+
+module.exports = { DEFAULTS, load, save, getToken, setToken, publicCopy, merge };

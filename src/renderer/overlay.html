@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<div id="card" class="card">
+  <section id="cam" class="cam">
+    <video id="video" autoplay playsinline muted></video>
+    <img id="snap" alt="">
+    <div id="spinner" class="spinner"></div>
+    <div class="bar">
+      <span class="live"><span class="dot"></span><span id="title">Front Door</span></span>
+      <span id="time" class="time"></span>
+      <span class="spacer"></span>
+      <button id="sound" class="icon-btn" title="Sound on/off"></button>
+      <button id="close" class="icon-btn close" title="Close"></button>
+    </div>
+    <div id="status" class="status">Connecting to the doorbell…</div>
+    <div id="countdown" class="countdown"></div>
+  </section>
+  <section id="ctrlHead" class="ctrl-head">
+    <span class="ctrl-title">Quick controls</span>
+    <span id="hint" class="hint"></span>
+    <span class="spacer"></span>
+    <button id="close2" class="icon-btn close" title="Close"></button>
+  </section>
+  <section id="grid" class="grid"></section>
+</div>
+<audio id="chime" src="../../assets/chime.wav" preload="auto"></audio>
+<script src="ui-icons.js"></script>
+<script src="overlay.js"></script>
+</body>
+</html>
