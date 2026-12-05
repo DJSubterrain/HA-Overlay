@@ -158,7 +158,8 @@ function createOverlay() {
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    focusable: false,
+    // Not focusable:false – on Windows that stops clicks reaching the buttons. It is
+    // shown with showInactive(), so it still never takes focus when it pops up.
     hasShadow: false,
     alwaysOnTop: true,
     type: isMac ? 'panel' : undefined,
@@ -191,7 +192,9 @@ function showOverlay(mode, s, { showCamera, showControls }) {
     endSession();
   }
   Object.assign(ov, { visible: true, mode, s, showCamera, showControls, hover: false });
-  ov.remaining = mode === 'hotkey' ? 0 : Math.max(5, s.showSeconds || 60);
+  // The camera always closes itself (battery doorbells, and Nest streams end after ~5 min);
+  // quick controls on their own stay until closed.
+  ov.remaining = showCamera ? Math.max(5, s.showSeconds || 60) : 0;
 
   send(overlayWin, 'overlay:show', {
     gen: ov.gen,
