@@ -44,6 +44,9 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   bindField('title');
   bindField('showSeconds', (v) => parseInt(v, 10) || 60);
   ['playChime', 'streamAudio', 'showControlsOnRing', 'lockAspect'].forEach((k) => bindCheck(k));
+  if (S.autoUpdate === undefined) S.autoUpdate = true;
+  bindCheck('autoUpdate');
+  setupUpdates();
   $('openAtLogin').checked = !!info.openAtLogin;
   $('openAtLogin').addEventListener('change', markDirty);
   $('hotkeyContent').value = S.hotkeyContent || 'both';
@@ -479,6 +482,48 @@ function renderShadows() {
     b.className = S.shadowStrength === k ? 'on' : '';
     b.onclick = () => { S.shadowStrength = k; renderShadows(); renderFrames(); markDirty(); };
     box.appendChild(b);
+  }
+}
+
+// --------------------------------------------------------------------------- updates
+
+function setupUpdates() {
+  const auto = info.updateMode === 'auto';
+  $('updMode').textContent = auto
+    ? 'Downloads from GitHub and installs itself'
+    : 'Tells you when there’s a new version and opens the download page';
+  $('updCheck').onclick = () => api.invoke('update:check');
+  $('updInstall').onclick = () => api.send('update:install');
+  api.on('update:state', renderUpdate);
+  renderUpdate(info.update);
+}
+
+function renderUpdate(u) {
+  if (!u) return;
+  const auto = info.updateMode === 'auto';
+  const st = $('updStatus');
+  const btn = $('updInstall');
+  st.className = 'note';
+  btn.classList.add('hidden');
+  $('updCheck').disabled = ['checking', 'downloading'].includes(u.status);
+  switch (u.status) {
+    case 'checking': st.textContent = 'Checking…'; break;
+    case 'none': st.className = 'note ok'; st.textContent = `You’re up to date (version ${info.version}).`; break;
+    case 'available':
+      st.className = 'note warn';
+      st.textContent = `Version ${u.version} is available.`;
+      btn.textContent = auto ? `Install ${u.version}` : `Download ${u.version}`;
+      btn.classList.remove('hidden');
+      break;
+    case 'downloading': st.textContent = `Downloading ${u.version || 'update'}… ${u.progress || 0}%`; break;
+    case 'ready':
+      st.className = 'note ok';
+      st.textContent = `Version ${u.version} is downloaded.`;
+      btn.textContent = 'Restart and install';
+      btn.classList.remove('hidden');
+      break;
+    case 'error': st.className = 'note bad'; st.textContent = 'Update check failed: ' + (u.message || 'unknown error'); break;
+    default: st.textContent = `Version ${info.version}.`;
   }
 }
 

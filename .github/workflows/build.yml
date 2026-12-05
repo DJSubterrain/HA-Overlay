@@ -46,6 +46,7 @@ jobs:
         with:
           name: HA-Overlay-${{ runner.os }}
           path: |
+            dist/latest*.yml
             dist/*.exe
             dist/*.dmg
             dist/*.AppImage
@@ -56,8 +57,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          # latest*.yml and .blockmap files are what the in-app updater reads.
           files: |
             dist/*.exe
             dist/*.dmg
             dist/*.AppImage
             dist/*.deb
+            dist/latest*.yml
+            dist/*.blockmap

@@ -1,7 +1,7 @@
 {
   "name": "ha-overlay",
   "productName": "HA Overlay",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Pops up your Home Assistant doorbell camera when someone rings, plus a quick-controls panel on a hotkey. Windows, macOS and Linux.",
   "main": "src/main/main.js",
   "author": {
@@ -18,7 +18,8 @@
     "dist:linux": "electron-builder --linux --publish never"
   },
   "dependencies": {
-    "@mdi/js": "^7.4.47"
+    "@mdi/js": "^7.4.47",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -41,8 +42,18 @@
     "win": {
       "icon": "build/icon.png",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -61,7 +72,13 @@
       "identity": null,
       "hardenedRuntime": false,
       "target": [
-        { "target": "dmg", "arch": ["arm64", "x64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "extendInfo": {
         "LSUIElement": true
@@ -71,9 +88,27 @@
       "icon": "build/icon.png",
       "category": "Utility",
       "target": [
-        { "target": "AppImage", "arch": ["x64"] },
-        { "target": "deb", "arch": ["x64"] }
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "DJSubterrain",
+        "repo": "HA-Overlay",
+        "releaseType": "release"
+      }
+    ]
   }
 }

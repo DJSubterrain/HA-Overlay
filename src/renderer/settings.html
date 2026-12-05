@@ -172,7 +172,18 @@
   <!-- About -->
   <section id="about" class="sec">
     <h2>About</h2>
-    <div class="cardbox about">
+    <div class="cardbox">
+      <div class="row">
+        <span class="lbl">Updates<small id="updMode"></small></span>
+        <div class="inline">
+          <button id="updCheck" class="btn">Check for updates</button>
+          <button id="updInstall" class="btn primary hidden">Install update</button>
+        </div>
+      </div>
+      <div class="row"><span class="lbl"></span><div id="updStatus" class="note"></div></div>
+      <label class="row switch-row"><span class="lbl">Check for updates automatically</span><input id="autoUpdate" type="checkbox" class="switch"></label>
+    </div>
+    <div class="cardbox about" style="margin-top:14px">
       <p><b>HA Overlay</b> <span id="aboutVer"></span> – a doorbell picture-in-picture and quick controls for Home Assistant.</p>
       <p><a href="#" class="link" data-url="https://github.com/DJSubterrain/HA-Overlay">github.com/DJSubterrain/HA-Overlay</a></p>
       <p class="note">Icons: Material Design Icons (Apache 2.0).</p>

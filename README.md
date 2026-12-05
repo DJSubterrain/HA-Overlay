@@ -10,6 +10,7 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
 - **Global shortcut** (default `Ctrl+Alt+D`, `⌘⌥D` on a Mac) to show/hide the camera and controls
 - Pick the monitor, then **drag a frame** to place and size it, or snap it to a corner; keeps the camera's shape
 - Countdown that pauses while your mouse is over it; optional chime; start at login
+- **Updates itself** from GitHub Releases (Windows installer and Linux AppImage; on macOS and the portable/.deb builds it tells you about new versions and opens the download page)
 - Six frame designs (none, minimal, accent, glow, gradient, bezel) and a drop shadow, all in your accent colour
 
 ## Download

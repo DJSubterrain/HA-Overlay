@@ -7,6 +7,7 @@ const fs = require('fs');
 const store = require('./settings');
 const { HaClient } = require('./ha');
 const controls = require('./controls');
+const { Updater } = require('./updater');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -33,6 +34,7 @@ let positionWin = null;
 let ha = null;
 let haStatus = 'Not connected';
 let registeredHotkey = null;
+const updater = new Updater();
 
 // overlay state
 const ov = {
@@ -461,7 +463,12 @@ ipcMain.handle('settings:get', () => ({
   openAtLogin: getOpenAtLogin(),
   hotkeyRegistered: !!registeredHotkey,
   wayland: isLinux && !!process.env.WAYLAND_DISPLAY,
+  update: updater.state,
+  updateMode: updater.mode,
 }));
+
+ipcMain.handle('update:check', () => updater.check());
+ipcMain.on('update:install', () => updater.install());
 
 ipcMain.handle('settings:entities', async (_e, { haUrl, token: t }) => {
   const useToken = t || token();
@@ -506,6 +513,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   setOpenAtLogin(!!openAtLogin);
 
   const hotkeyOk = registerHotkey(settings.hotkey);
+  updater.schedule(settings.autoUpdate !== false);
   if (reconnect) startHa();
   else if (ha) ha.setWatch(watchList());
   buildTrayMenu();
@@ -706,7 +714,18 @@ function trayImage() {
 function buildTrayMenu() {
   if (!tray) return;
   const hk = prettyAccel(settings.hotkey);
+  const u = updater.state;
+  const updateItems = ['available', 'ready', 'downloading'].includes(u.status) ? [
+    {
+      label: u.status === 'downloading' ? `Downloading update… ${u.progress}%`
+        : updater.mode === 'auto' ? `Install update (v${u.version})` : `Download update (v${u.version})…`,
+      enabled: u.status !== 'downloading',
+      click: () => updater.install(),
+    },
+    { type: 'separator' },
+  ] : [];
   const menu = Menu.buildFromTemplate([
+    ...updateItems,
     {
       label: 'Show front door',
       enabled: !!settings.cameraEntity,
@@ -748,6 +767,10 @@ app.whenReady().then(() => {
   createOverlay();
   registerHotkey(settings.hotkey);
   startHa();
+  updater.init();
+  updater.on('state', (st) => { send(settingsWin, 'update:state', st); buildTrayMenu(); });
+  updater.on('openSettings', () => openSettings('about'));
+  updater.schedule(settings.autoUpdate !== false);
   if (!token()) openSettings('connection');
 
   screen.on('display-removed', () => { if (ov.visible) hideOverlay(); });
