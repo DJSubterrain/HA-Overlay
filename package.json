@@ -1,7 +1,7 @@
 {
   "name": "ha-overlay",
   "productName": "HA Overlay",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Pops up your Home Assistant doorbell camera when someone rings, plus a quick-controls panel on a hotkey. Windows, macOS and Linux.",
   "main": "src/main/main.js",
   "author": {

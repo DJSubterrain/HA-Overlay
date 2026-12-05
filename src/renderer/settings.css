@@ -203,3 +203,8 @@ input.num { width: 90px; }
 .cam-head b { font-size: 15px; }
 .cam-head .spacer { flex: 1; }
 .add-cam { margin-top: 12px; }
+
+/* ---------------- chime ---------------- */
+.sound-sel { width: auto; min-width: 200px; }
+.mini.play { color: var(--accent); }
+.vol { width: 220px; accent-color: var(--accent); }

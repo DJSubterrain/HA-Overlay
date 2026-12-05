@@ -9,6 +9,7 @@ let info = null;       // platform, displays, etc.
 let entities = [];     // from Home Assistant
 let entityMap = new Map();
 let filter = 'all';
+let builtInSounds = [];
 let dirty = false;
 
 const ACCENTS = ['#4fc3f7', '#7c8cff', '#b388ff', '#ff6fae', '#ff8a65', '#ffc857', '#4cd18a', '#26c6da'];
@@ -39,6 +40,9 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setStatus(info.status);
 
   bindField('haUrl');
+  builtInSounds = (await api.invoke('chime:list')).filter((x) => x.builtIn);
+  if (!Array.isArray(S.customSounds)) S.customSounds = [];
+  setupChime();
   renderCams();
   $('addCam').onclick = () => {
     if (S.cameras.length >= 4) return;
@@ -191,7 +195,15 @@ function renderCams() {
       <label class="row"><span class="lbl">Pops up when<small>Optional – a doorbell press (e.g. <code>event.front_door_chime</code>) or a sensor turning on</small></span>
         <input data-k="trigger" list="eventList" spellcheck="false" placeholder="event.front_door_chime" value="${esc(c.trigger)}"></label>
       <label class="row"><span class="lbl">Title</span>
-        <input data-k="title" placeholder="Front Door" maxlength="40" value="${esc(c.title)}"></label>`;
+        <input data-k="title" placeholder="Front Door" maxlength="40" value="${esc(c.title)}"></label>
+      <div class="row"><span class="lbl">Chime<small>What plays when this camera pops up</small></span>
+        <div class="inline"><select data-chime class="sound-sel">${camChimeOptions(c.chime || 'default')}</select>
+        <button class="mini play" data-play title="Play">${svgIcon(UI_ICONS.play)}</button></div></div>`;
+    card.querySelector('[data-chime]').addEventListener('change', (e) => { c.chime = e.target.value; markDirty(); });
+    card.querySelector('[data-play]').addEventListener('click', () => {
+      const v = c.chime || 'default';
+      if (v !== 'none') previewSound(v === 'default' ? S.chimeSound : v);
+    });
     card.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
       c[inp.dataset.k] = inp.value.trim();
       markDirty();
@@ -208,6 +220,95 @@ function renderCams() {
     box.appendChild(card);
   });
   $('addCam').classList.toggle('hidden', S.cameras.length >= 4);
+}
+
+// --------------------------------------------------------------------------- chime sounds
+
+function allSounds() {
+  return [...builtInSounds, ...S.customSounds.map((c) => ({ id: c.id, name: c.name, builtIn: false }))];
+}
+
+function soundName(id) {
+  const x = allSounds().find((y) => y.id === id);
+  return x ? x.name : 'Ding-dong';
+}
+
+function soundOptions(selected) {
+  const b = builtInSounds.map((x) => `<option value="${x.id}"${x.id === selected ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+  const c = S.customSounds.map((x) => `<option value="${x.id}"${x.id === selected ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+  return `<optgroup label="Built-in">${b}</optgroup>` + (c ? `<optgroup label="Your sounds">${c}</optgroup>` : '');
+}
+
+function camChimeOptions(selected) {
+  return `<option value="default"${selected === 'default' ? ' selected' : ''}>Default (${esc(soundName(S.chimeSound))})</option>` +
+    `<option value="none"${selected === 'none' ? ' selected' : ''}>None – silent</option>` +
+    soundOptions(selected);
+}
+
+function setupChime() {
+  $('chimePlay').innerHTML = svgIcon(UI_ICONS.play);
+  $('chimeDel').innerHTML = svgIcon(UI_ICONS.del);
+  if (S.chimeVolume == null) S.chimeVolume = 80;
+  $('chimeVolume').value = S.chimeVolume;
+  $('volVal').textContent = S.chimeVolume + '%';
+  $('chimeVolume').oninput = (e) => { S.chimeVolume = parseInt(e.target.value, 10); $('volVal').textContent = S.chimeVolume + '%'; markDirty(); };
+  $('chimeVolume').onchange = () => previewSound(S.chimeSound);
+  $('chimeSound').onchange = (e) => { S.chimeSound = e.target.value; renderChime(); renderCams(); markDirty(); previewSound(S.chimeSound); };
+  $('chimePlay').onclick = () => previewSound(S.chimeSound);
+  $('chimeAdd').onclick = addSound;
+  $('chimeDel').onclick = removeSound;
+  renderChime();
+}
+
+function renderChime() {
+  $('chimeSound').innerHTML = soundOptions(S.chimeSound || 'dingdong');
+  $('chimeDel').classList.toggle('hidden', !S.customSounds.some((c) => c.id === S.chimeSound));
+}
+
+function chimeMsg(text, cls = 'note') {
+  $('chimeMsgRow').classList.toggle('hidden', !text);
+  $('chimeMsg').className = cls;
+  $('chimeMsg').textContent = text || '';
+}
+
+let previewAudio = null;
+async function previewSound(id) {
+  try {
+    const url = await api.invoke('chime:data', { id, customSounds: S.customSounds });
+    if (previewAudio) previewAudio.pause();
+    previewAudio = new Audio(url);
+    previewAudio.volume = (S.chimeVolume ?? 80) / 100;
+    await previewAudio.play();
+  } catch (e) {
+    chimeMsg('Couldn’t play that sound: ' + cleanErr(e), 'note bad');
+  }
+}
+
+async function addSound() {
+  try {
+    const snd = await api.invoke('chime:add', S.customSounds);
+    if (!snd) return;
+    S.customSounds.push(snd);
+    S.chimeSound = snd.id;
+    renderChime();
+    renderCams();
+    markDirty();
+    chimeMsg(`Added “${snd.name}”. Press Save to keep it.`, 'note ok');
+    previewSound(snd.id);
+  } catch (e) {
+    chimeMsg(cleanErr(e), 'note bad');
+  }
+}
+
+function removeSound() {
+  const id = S.chimeSound;
+  S.customSounds = S.customSounds.filter((c) => c.id !== id);
+  S.chimeSound = 'dingdong';
+  S.cameras.forEach((c) => { if (c.chime === id) c.chime = 'default'; });
+  renderChime();
+  renderCams();
+  markDirty();
+  chimeMsg('Sound removed. Press Save to finish.', 'note');
 }
 
 // --------------------------------------------------------------------------- controls editor

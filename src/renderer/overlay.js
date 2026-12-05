@@ -59,11 +59,7 @@ api.on('overlay:show', (m) => {
   if (m.showCamera && m.restartCamera) startCamera(m);
   else if (!m.showCamera) stopCamera();
 
-  if (m.chime) {
-    const a = $('chime');
-    a.currentTime = 0;
-    a.play().catch(() => {});
-  }
+  if (m.chime) playChime(m.chime, m.chimeVolume);
   requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('in')));
 });
 
@@ -305,3 +301,18 @@ function wheel(id, el, e) {
   }, 180);
   pendingWheel.set(id, p);
 }
+
+// --------------------------------------------------------------------------- chime
+
+const chimeCache = new Map();
+async function playChime(id, volume) {
+  try {
+    if (!chimeCache.has(id)) chimeCache.set(id, await api.invoke('chime:data', { id }));
+    const a = $('chime');
+    a.src = chimeCache.get(id);
+    a.volume = volume ?? 0.8;
+    a.currentTime = 0;
+    await a.play();
+  } catch { /* a missing sound shouldn't stop the camera */ }
+}
+api.on('overlay:chime', ({ id, volume }) => { chimeCache.delete(id); playChime(id, volume); });

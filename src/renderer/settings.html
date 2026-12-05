@@ -63,7 +63,21 @@
         <span class="lbl">Show for<small>Pauses while the mouse is over it</small></span>
         <span class="inline"><input id="showSeconds" type="number" min="5" max="600" class="num"> seconds</span>
       </label>
-      <label class="row switch-row"><span class="lbl">Play a chime on this computer</span><input id="playChime" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Play a chime on this computer<small>Each camera can use its own sound, or none</small></span><input id="playChime" type="checkbox" class="switch"></label>
+      <div class="row">
+        <span class="lbl">Chime sound<small>Built-in, or add your own mp3, ogg or wav</small></span>
+        <div class="inline">
+          <select id="chimeSound" class="sound-sel"></select>
+          <button id="chimePlay" class="mini play" title="Play"></button>
+          <button id="chimeAdd" class="btn">Add sound…</button>
+          <button id="chimeDel" class="mini del hidden" title="Remove this sound"></button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Volume</span>
+        <div class="inline"><input id="chimeVolume" type="range" min="0" max="100" class="vol"><span id="volVal" class="note"></span></div>
+      </div>
+      <div class="row hidden" id="chimeMsgRow"><span class="lbl"></span><div id="chimeMsg" class="note"></div></div>
       <label class="row switch-row"><span class="lbl">Start with the camera's sound on</span><input id="streamAudio" type="checkbox" class="switch"></label>
       <label class="row switch-row"><span class="lbl">Show quick controls under the camera<small>Handy for turning on the porch light</small></span><input id="showControlsOnRing" type="checkbox" class="switch"></label>
     </div>

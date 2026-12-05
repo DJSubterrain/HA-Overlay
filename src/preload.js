@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const ON = new Set([
   'overlay:show', 'overlay:hide', 'overlay:countdown', 'overlay:controls', 'overlay:camH',
-  'webrtc:event', 'settings:status', 'settings:goto', 'position:info', 'update:state',
+  'webrtc:event', 'overlay:chime', 'settings:status', 'settings:goto', 'position:info', 'update:state',
 ]);
 const SEND = new Set([
   'webrtc:offer', 'webrtc:candidate', 'overlay:close', 'overlay:hover', 'overlay:videoSize', 'overlay:interactive', 'overlay:switchCamera',
@@ -12,7 +12,7 @@ const SEND = new Set([
 ]);
 const INVOKE = new Set([
   'webrtc:getConfig', 'camera:snapshot', 'control:action', 'settings:get', 'settings:entities',
-  'settings:save', 'settings:position', 'settings:tryHotkey', 'settings:iconFor', 'update:check',
+  'settings:save', 'settings:position', 'settings:tryHotkey', 'settings:iconFor', 'update:check', 'chime:list', 'chime:data', 'chime:add',
 ]);
 
 contextBridge.exposeInMainWorld('api', {

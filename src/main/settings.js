@@ -9,7 +9,7 @@ const DEFAULTS = {
   tokenPlain: '',
   // Up to 4 cameras. trigger (optional): the entity that pops this camera up,
   // e.g. a doorbell press event or a motion binary_sensor.
-  cameras: [{ camera: '', trigger: '', title: 'Front Door', aspect: [3, 4] }],
+  cameras: [{ camera: '', trigger: '', title: 'Front Door', aspect: [3, 4], chime: 'default' }],
 
   // Camera area: offset inside the display's work area. x/y of -1 = bottom-right corner.
   placement: { displayId: null, x: -1, y: -1, width: 360, height: 480 },
@@ -17,6 +17,9 @@ const DEFAULTS = {
 
   showSeconds: 60,
   playChime: true,
+  chimeSound: 'dingdong',   // built-in id or a custom sound's id
+  chimeVolume: 80,
+  customSounds: [],         // [{ id, name, file }] copied into userData/sounds
   streamAudio: false,
   showControlsOnRing: true,
 
@@ -56,6 +59,7 @@ function merge(base, extra) {
     trigger: c.trigger || '',
     title: c.title || 'Camera',
     aspect: Array.isArray(c.aspect) && c.aspect.length === 2 && c.aspect[0] > 0 ? c.aspect : [3, 4],
+    chime: c.chime || 'default',
   }));
   for (const k of ['cameraEntity', 'chimeEntity', 'title', 'aspect']) delete out[k];
   return out;

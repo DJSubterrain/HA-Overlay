@@ -8,6 +8,7 @@ const store = require('./settings');
 const { HaClient } = require('./ha');
 const controls = require('./controls');
 const { Updater } = require('./updater');
+const sounds = require('./sounds');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -234,7 +235,8 @@ function showOverlay(mode, s, { showCamera, showControls, camIndex = 0 }) {
     camCount: liveCams(s).length,
     camPos: liveCams(s).indexOf(camIndex) + 1,
     audio: !!s.streamAudio,
-    chime: mode === 'ring' && !!s.playChime,
+    chime: mode === 'ring' ? sounds.forCamera(s, camOf(s, camIndex)) : null,
+    chimeVolume: Math.max(0, Math.min(100, s.chimeVolume ?? 80)) / 100,
     seconds: ov.remaining,
     accent: s.accent,
     pad: SHADOW,
@@ -533,8 +535,19 @@ function cleanSettings(incoming) {
     trigger: ent(c.trigger),
     title: String(c.title || 'Camera').slice(0, 40),
     aspect: Array.isArray(c.aspect) && c.aspect[0] > 0 && c.aspect[1] > 0 ? [c.aspect[0], c.aspect[1]] : [3, 4],
+    chime: typeof c.chime === 'string' ? c.chime : 'default',
   }));
   if (!s.cameras.length) s.cameras = JSON.parse(JSON.stringify(store.DEFAULTS.cameras));
+  s.customSounds = (s.customSounds || []).slice(0, 12)
+    .filter((c) => c && /^custom-[a-z0-9]+$/.test(c.id) && /^custom-[a-z0-9]+\.(mp3|ogg|wav)$/.test(c.file))
+    .map((c) => ({ id: c.id, name: String(c.name || 'Sound').slice(0, 40), file: c.file }));
+  const soundIds = new Set([...sounds.BUILT_IN.map((b) => b.id), ...s.customSounds.map((c) => c.id)]);
+  if (!soundIds.has(s.chimeSound)) s.chimeSound = 'dingdong';
+  const vol = parseInt(s.chimeVolume, 10);
+  s.chimeVolume = Number.isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 80;
+  s.cameras.forEach((c) => {
+    if (!(c.chime === 'none' || c.chime === 'default' || soundIds.has(c.chime))) c.chime = 'default';
+  });
   s.showSeconds = Math.max(5, Math.min(600, parseInt(s.showSeconds, 10) || 60));
   if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = store.DEFAULTS.accent;
   if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
@@ -554,6 +567,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   const reconnect = next.haUrl !== settings.haUrl || newToken || !ha;
   settings = next;
   store.save(settings);
+  sounds.tidy(settings);
   setOpenAtLogin(!!openAtLogin);
 
   const hotkeyOk = registerHotkey(settings.hotkey);
@@ -568,8 +582,15 @@ ipcMain.on('settings:test', (_e, incoming) => {
   const s = cleanSettings(incoming);
   hideOverlay();
   showOverlay('test', s, { showCamera: liveCams(s).length > 0, showControls: !!s.showControlsOnRing });
+  const id = sounds.forCamera(s, camOf(s, ov.camIndex));
+  if (id) send(overlayWin, 'overlay:chime', { id, volume: Math.max(0, Math.min(100, s.chimeVolume ?? 80)) / 100 });
   if (ha) ha.setWatch([...new Set([...watchList(), ...s.controls.map((c) => c.entity_id)])]);
 });
+
+ipcMain.handle('chime:list', () => sounds.list(settings));
+ipcMain.handle('chime:data', (_e, { id, customSounds }) =>
+  sounds.dataUrl({ ...settings, customSounds: customSounds || settings.customSounds }, id));
+ipcMain.handle('chime:add', (_e, current) => sounds.add(settingsWin, { customSounds: current || [] }));
 
 ipcMain.on('settings:pauseHotkey', () => registerHotkey(null));
 ipcMain.on('settings:resumeHotkey', () => registerHotkey(settings.hotkey));
