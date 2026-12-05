@@ -17,7 +17,7 @@
   </div>
   <nav id="nav">
     <a href="#connection" data-ic="connection">Connection</a>
-    <a href="#doorbell" data-ic="doorbell">Doorbell</a>
+    <a href="#doorbell" data-ic="doorbell">Cameras</a>
     <a href="#controls" data-ic="controls">Quick controls</a>
     <a href="#shortcut" data-ic="keyboard">Shortcut</a>
     <a href="#placement" data-ic="placement">Placement</a>
@@ -52,29 +52,19 @@
     </div>
   </section>
 
-  <!-- Doorbell -->
+  <!-- Cameras -->
   <section id="doorbell" class="sec">
-    <h2>Doorbell</h2>
-    <p class="lead">When the doorbell is pressed, the camera pops up in your chosen corner.</p>
-    <div class="cardbox">
-      <label class="row">
-        <span class="lbl">Doorbell press<small>The entity that changes when the button is pressed, e.g. <code>event.front_door_chime</code></small></span>
-        <input id="chimeEntity" list="eventList" spellcheck="false" placeholder="event.front_door_chime">
-      </label>
-      <label class="row">
-        <span class="lbl">Camera</span>
-        <input id="cameraEntity" list="cameraList" spellcheck="false" placeholder="camera.front_door">
-      </label>
-      <label class="row">
-        <span class="lbl">Title</span>
-        <input id="title" placeholder="Front Door">
-      </label>
+    <h2>Cameras</h2>
+    <p class="lead">Each camera pops up when its trigger fires – a doorbell press, or a motion sensor turning on. Most people have one; you can add up to four and switch between them in the overlay.</p>
+    <div id="cams" class="cams"></div>
+    <button id="addCam" class="btn add-cam">+ Add camera</button>
+    <div class="cardbox" style="margin-top:14px">
       <label class="row">
         <span class="lbl">Show for<small>Pauses while the mouse is over it</small></span>
         <span class="inline"><input id="showSeconds" type="number" min="5" max="600" class="num"> seconds</span>
       </label>
       <label class="row switch-row"><span class="lbl">Play a chime on this computer</span><input id="playChime" type="checkbox" class="switch"></label>
-      <label class="row switch-row"><span class="lbl">Start with the doorbell's sound on</span><input id="streamAudio" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Start with the camera's sound on</span><input id="streamAudio" type="checkbox" class="switch"></label>
       <label class="row switch-row"><span class="lbl">Show quick controls under the camera<small>Handy for turning on the porch light</small></span><input id="showControlsOnRing" type="checkbox" class="switch"></label>
     </div>
     <datalist id="eventList"></datalist>

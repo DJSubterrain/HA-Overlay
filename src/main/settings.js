@@ -7,14 +7,13 @@ const DEFAULTS = {
   haUrl: 'http://homeassistant.local:8123',
   tokenEnc: '',
   tokenPlain: '',
-  chimeEntity: '',
-  cameraEntity: '',
-  title: 'Front Door',
+  // Up to 4 cameras. trigger (optional): the entity that pops this camera up,
+  // e.g. a doorbell press event or a motion binary_sensor.
+  cameras: [{ camera: '', trigger: '', title: 'Front Door', aspect: [3, 4] }],
 
   // Camera area: offset inside the display's work area. x/y of -1 = bottom-right corner.
   placement: { displayId: null, x: -1, y: -1, width: 360, height: 480 },
   lockAspect: true,
-  aspect: [3, 4],
 
   showSeconds: 60,
   playChime: true,
@@ -42,7 +41,23 @@ function merge(base, extra) {
   const out = { ...base, ...extra };
   out.placement = { ...base.placement, ...(extra.placement || {}) };
   if (!Array.isArray(out.controls)) out.controls = [];
-  if (!Array.isArray(out.aspect) || out.aspect.length !== 2) out.aspect = [...base.aspect];
+  // Settings from before multiple cameras: one camera + trigger at the top level.
+  if (!Array.isArray(extra.cameras) && (extra.cameraEntity || extra.chimeEntity)) {
+    out.cameras = [{
+      camera: extra.cameraEntity || '',
+      trigger: extra.chimeEntity || '',
+      title: extra.title || 'Front Door',
+      aspect: Array.isArray(extra.aspect) ? extra.aspect : [3, 4],
+    }];
+  }
+  if (!Array.isArray(out.cameras) || !out.cameras.length) out.cameras = JSON.parse(JSON.stringify(base.cameras));
+  out.cameras = out.cameras.slice(0, 4).map((c) => ({
+    camera: c.camera || '',
+    trigger: c.trigger || '',
+    title: c.title || 'Camera',
+    aspect: Array.isArray(c.aspect) && c.aspect.length === 2 && c.aspect[0] > 0 ? c.aspect : [3, 4],
+  }));
+  for (const k of ['cameraEntity', 'chimeEntity', 'title', 'aspect']) delete out[k];
   return out;
 }
 

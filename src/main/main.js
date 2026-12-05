@@ -47,6 +47,7 @@ const ov = {
   showCamera: false,
   showControls: false,
   s: null,            // settings used for the current showing (preview uses unsaved ones)
+  camIndex: 0,
   subId: null,
   sessionId: null,
   queued: [],
@@ -61,6 +62,12 @@ function displayFor(s) {
   return all.find((d) => d.id === s.placement.displayId) || screen.getPrimaryDisplay();
 }
 
+// ---- cameras
+const camOf = (s, i) => (s.cameras && s.cameras[i]) || { camera: '', trigger: '', title: 'Camera', aspect: [3, 4] };
+const aspectOf = (s, i) => camOf(s, i).aspect || [3, 4];
+/** Indexes of cameras that have a camera entity set. */
+const liveCams = (s) => (s.cameras || []).map((c, i) => (c.camera ? i : -1)).filter((i) => i >= 0);
+
 function controlsHeight(s, n) {
   if (!n) return 0;
   const cols = Math.max(1, Math.min(8, s.controlsColumns || 4));
@@ -69,13 +76,14 @@ function controlsHeight(s, n) {
 }
 
 /** Card rectangle (without shadow padding) for the camera area and/or controls. */
-function cardRect(s, showCamera, showControls) {
+function cardRect(s, showCamera, showControls, camIndex = 0) {
   const wa = displayFor(s).workArea;
   const p = s.placement;
   const edge = SHADOW + frameWidth(s);
   let w = Math.max(220, Math.min(p.width || 360, wa.width - 2 * edge));
-  let camH = s.lockAspect && s.aspect[0] > 0
-    ? Math.round((w * s.aspect[1]) / s.aspect[0])
+  const asp = aspectOf(s, camIndex);
+  let camH = s.lockAspect && asp[0] > 0
+    ? Math.round((w * asp[1]) / asp[0])
     : Math.max(160, p.height || 480);
   const ctrlH = showControls ? controlsHeight(s, s.controls.length) + (showCamera ? 0 : CTRL_HEAD) : 0;
   let h = (showCamera ? camH : 0) + ctrlH;
@@ -97,8 +105,8 @@ function windowBounds(r, s) {
   return { x: r.x - e, y: r.y - e, width: r.width + 2 * e, height: r.height + 2 * e };
 }
 
-function cameraRect(s) {
-  const r = cardRect(s, true, false);
+function cameraRect(s, camIndex = 0) {
+  const r = cardRect(s, true, false, camIndex);
   return { x: r.x, y: r.y, width: r.width, height: r.height };
 }
 
@@ -107,7 +115,7 @@ function token() {
 }
 
 function watchList() {
-  return [settings.chimeEntity, ...settings.controls.map((c) => c.entity_id)].filter(Boolean);
+  return [...settings.cameras.map((c) => c.trigger), ...settings.controls.map((c) => c.entity_id)].filter(Boolean);
 }
 
 function send(win, channel, data) {
@@ -127,8 +135,14 @@ function startHa() {
   ha = new HaClient(settings.haUrl, t);
   ha.on('status', setStatus);
   ha.on('state', (id, st, changed) => {
-    if (id === settings.chimeEntity && changed && !['unavailable', 'unknown', ''].includes(st.state)) {
-      ring();
+    if (changed && !['unavailable', 'unknown', ''].includes(st.state)) {
+      settings.cameras.forEach((c, i) => {
+        if (c.trigger !== id || !c.camera) return;
+        // Sensors pop up when they turn on; events (doorbell presses) on any new value.
+        const d = id.split('.')[0];
+        if (['binary_sensor', 'input_boolean', 'switch'].includes(d) && st.state !== 'on') return;
+        ring(i);
+      });
     }
     if (settings.controls.some((c) => c.entity_id === id)) pushControls();
   });
@@ -188,19 +202,20 @@ function createOverlay() {
   overlayWin.on('closed', () => { overlayWin = null; });
 }
 
-function showOverlay(mode, s, { showCamera, showControls }) {
+function showOverlay(mode, s, { showCamera, showControls, camIndex = 0 }) {
   if (!overlayWin) return;
   showControls = showControls && s.controls.length > 0;
   if (!showCamera && !showControls) showCamera = true;
-  const r = cardRect(s, showCamera, showControls);
+  if (!camOf(s, camIndex).camera) camIndex = liveCams(s)[0] ?? 0;
+  const r = cardRect(s, showCamera, showControls, camIndex);
   overlayWin.setBounds(windowBounds(r, s));
 
-  const restartCamera = !(ov.visible && ov.showCamera && showCamera);
+  const restartCamera = !(ov.visible && ov.showCamera && showCamera && ov.camIndex === camIndex && ov.s === s);
   if (restartCamera) {
     ov.gen++;
     endSession();
   }
-  Object.assign(ov, { visible: true, mode, s, showCamera, showControls, hover: false });
+  Object.assign(ov, { visible: true, mode, s, showCamera, showControls, camIndex, hover: false });
   // The camera always closes itself (battery doorbells, and Nest streams end after ~5 min);
   // quick controls on their own stay until closed.
   ov.remaining = showCamera ? Math.max(5, s.showSeconds || 60) : 0;
@@ -214,7 +229,10 @@ function showOverlay(mode, s, { showCamera, showControls }) {
     camH: r.camH,
     columns: Math.max(1, Math.min(8, s.controlsColumns || 4)),
     controls: describeControls(s),
-    title: s.title || 'Front Door',
+    title: camOf(s, camIndex).title || 'Camera',
+    camIndex,
+    camCount: liveCams(s).length,
+    camPos: liveCams(s).indexOf(camIndex) + 1,
     audio: !!s.streamAudio,
     chime: mode === 'ring' && !!s.playChime,
     seconds: ov.remaining,
@@ -261,11 +279,20 @@ function hideOverlay() {
   if (overlayWin) overlayWin.hide();
 }
 
-function ring() {
+function ring(i = 0) {
   const s = settings;
-  if (!s.cameraEntity) return;
-  showOverlay('ring', s, { showCamera: true, showControls: !!s.showControlsOnRing });
+  if (!camOf(s, i).camera) return;
+  showOverlay('ring', s, { showCamera: true, showControls: !!s.showControlsOnRing, camIndex: i });
 }
+
+ipcMain.on('overlay:switchCamera', (_e, delta) => {
+  if (!ov.visible || !ov.showCamera) return;
+  const list = liveCams(ov.s);
+  if (list.length < 2) return;
+  const pos = list.indexOf(ov.camIndex);
+  const next = list[(pos + (delta < 0 ? -1 : 1) + list.length) % list.length];
+  showOverlay(ov.mode, ov.s, { showCamera: true, showControls: ov.showControls, camIndex: next });
+});
 
 function toggleFromHotkey() {
   if (ov.visible) {
@@ -274,12 +301,16 @@ function toggleFromHotkey() {
   }
   const c = settings.hotkeyContent || 'both';
   showOverlay('hotkey', settings, {
-    showCamera: c !== 'controls' && !!settings.cameraEntity,
+    showCamera: c !== 'controls' && liveCams(settings).length > 0,
     showControls: c !== 'camera',
   });
 }
 
 // ---------------------------------------------------------------------------- WebRTC signalling
+
+function currentCamera() {
+  return camOf(ov.s || settings, ov.camIndex).camera;
+}
 
 async function endSession() {
   const id = ov.subId;
@@ -298,13 +329,13 @@ function sendCandidate(camera, sessionId, candidate) {
 ipcMain.handle('webrtc:getConfig', async (_e, { gen }) => {
   if (!ha || !ha.connected) throw new Error('not connected to Home Assistant');
   if (gen !== ov.gen) throw new Error('stale');
-  return ha.call({ type: 'camera/webrtc/get_client_config', entity_id: ov.s.cameraEntity });
+  return ha.call({ type: 'camera/webrtc/get_client_config', entity_id: currentCamera() });
 });
 
 ipcMain.on('webrtc:offer', async (_e, { gen, sdp }) => {
   if (gen !== ov.gen || !ha) return;
   await endSession();
-  const camera = ov.s.cameraEntity;
+  const camera = currentCamera();
   try {
     ov.subId = await ha.subscribe(
       { type: 'camera/webrtc/offer', entity_id: camera, offer: sdp },
@@ -326,13 +357,13 @@ ipcMain.on('webrtc:offer', async (_e, { gen, sdp }) => {
 
 ipcMain.on('webrtc:candidate', (_e, { gen, candidate }) => {
   if (gen !== ov.gen) return;
-  if (ov.sessionId) sendCandidate(ov.s.cameraEntity, ov.sessionId, candidate);
+  if (ov.sessionId) sendCandidate(currentCamera(), ov.sessionId, candidate);
   else ov.queued.push(candidate);
 });
 
 ipcMain.handle('camera:snapshot', async () => {
   if (!ha) throw new Error('not connected to Home Assistant');
-  return ha.snapshot(ov.s.cameraEntity);
+  return ha.snapshot(currentCamera());
 });
 
 ipcMain.on('overlay:close', () => hideOverlay());
@@ -345,11 +376,13 @@ ipcMain.on('overlay:videoSize', (_e, { w, h }) => {
   if (!(w >= 160 && h >= 160)) return;
   const g = gcd(w, h);
   const aw = w / g, ah = h / g;
-  if (aw === settings.aspect[0] && ah === settings.aspect[1]) return;
-  settings.aspect = [aw, ah];
+  if (ov.s !== settings) return; // previews use unsaved settings
+  const cam = camOf(settings, ov.camIndex);
+  if (aw === cam.aspect[0] && ah === cam.aspect[1]) return;
+  cam.aspect = [aw, ah];
   store.save(settings);
   if (ov.visible && ov.s === settings && settings.lockAspect) {
-    const r = cardRect(settings, ov.showCamera, ov.showControls);
+    const r = cardRect(settings, ov.showCamera, ov.showControls, ov.camIndex);
     overlayWin.setBounds(windowBounds(r, settings));
     send(overlayWin, 'overlay:camH', r.camH);
   }
@@ -494,6 +527,14 @@ function cleanSettings(incoming) {
     .filter((c) => c && typeof c.entity_id === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity_id))
     .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || '') }));
   s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
+  const ent = (v) => (typeof v === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(v.trim()) ? v.trim() : '');
+  s.cameras = (s.cameras || []).slice(0, 4).map((c) => ({
+    camera: ent(c.camera),
+    trigger: ent(c.trigger),
+    title: String(c.title || 'Camera').slice(0, 40),
+    aspect: Array.isArray(c.aspect) && c.aspect[0] > 0 && c.aspect[1] > 0 ? [c.aspect[0], c.aspect[1]] : [3, 4],
+  }));
+  if (!s.cameras.length) s.cameras = JSON.parse(JSON.stringify(store.DEFAULTS.cameras));
   s.showSeconds = Math.max(5, Math.min(600, parseInt(s.showSeconds, 10) || 60));
   if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = store.DEFAULTS.accent;
   if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
@@ -526,7 +567,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
 ipcMain.on('settings:test', (_e, incoming) => {
   const s = cleanSettings(incoming);
   hideOverlay();
-  showOverlay('test', s, { showCamera: !!s.cameraEntity, showControls: !!s.showControlsOnRing });
+  showOverlay('test', s, { showCamera: liveCams(s).length > 0, showControls: !!s.showControlsOnRing });
   if (ha) ha.setWatch([...new Set([...watchList(), ...s.controls.map((c) => c.entity_id)])]);
 });
 
@@ -561,7 +602,7 @@ function openPosition(s) {
   return new Promise((resolve) => {
     if (positionWin) positionWin.close();
     hideOverlay();
-    const r = cameraRect(s);
+    const r = cameraRect(s, liveCams(s)[0] ?? 0);
     positionWin = new BrowserWindow({
       ...r,
       frame: false,
@@ -578,7 +619,8 @@ function openPosition(s) {
       minHeight: 160,
       webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true },
     });
-    if (s.lockAspect && s.aspect[0] > 0) positionWin.setAspectRatio(s.aspect[0] / s.aspect[1]);
+    const asp = aspectOf(s, liveCams(s)[0] ?? 0);
+    if (s.lockAspect && asp[0] > 0) positionWin.setAspectRatio(asp[0] / asp[1]);
     positionWin.setAlwaysOnTop(true, 'screen-saver');
     positionWin.loadFile(path.join(RENDERER, 'position.html'));
     positionResolve = (bounds) => {
@@ -624,7 +666,9 @@ function placementFrom(b, s) {
     x: atRight && atBottom ? -1 : Math.max(0, b.x - wa.x),
     y: atRight && atBottom ? -1 : Math.max(0, b.y - wa.y),
     width: b.width,
-    height: s.lockAspect ? Math.round((b.width * s.aspect[1]) / s.aspect[0]) : b.height,
+    height: s.lockAspect
+      ? Math.round((b.width * aspectOf(s, liveCams(s)[0] ?? 0)[1]) / aspectOf(s, liveCams(s)[0] ?? 0)[0])
+      : b.height,
   };
 }
 
@@ -729,11 +773,10 @@ function buildTrayMenu() {
   ] : [];
   const menu = Menu.buildFromTemplate([
     ...updateItems,
-    {
-      label: 'Show front door',
-      enabled: !!settings.cameraEntity,
-      click: () => showOverlay('hotkey', settings, { showCamera: true, showControls: true }),
-    },
+    ...(liveCams(settings).length ? liveCams(settings).map((i) => ({
+      label: 'Show ' + (camOf(settings, i).title || 'camera'),
+      click: () => showOverlay('hotkey', settings, { showCamera: true, showControls: true, camIndex: i }),
+    })) : [{ label: 'Show camera', enabled: false }]),
     {
       label: 'Quick controls' + (hk ? `\t${hk}` : ''),
       enabled: settings.controls.length > 0,

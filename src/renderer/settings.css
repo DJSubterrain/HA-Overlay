@@ -190,3 +190,16 @@ input.num { width: 90px; }
 .pol.on .rb { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
 .pol b { font-weight: 600; display: block; }
 .pol small { color: var(--muted); font-size: 12px; }
+
+/* ---------------- cameras ---------------- */
+.cams { display: flex; flex-direction: column; gap: 12px; }
+.cam-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 18px; }
+.cam-head { display: flex; align-items: center; gap: 10px; padding: 10px 0 4px; }
+.cam-head .badge {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
+}
+.cam-head .badge svg { width: 17px; height: 17px; fill: currentColor; }
+.cam-head b { font-size: 15px; }
+.cam-head .spacer { flex: 1; }
+.add-cam { margin-top: 12px; }

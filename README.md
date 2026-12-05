@@ -4,6 +4,7 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
 
 - Stays out of the way until the doorbell rings, then appears on top of your windows **without stealing focus**
 - Live video through Home Assistant's WebRTC (falls back to a refreshing still if a camera doesn't support it)
+- **Up to 4 cameras**, each with its own trigger (a doorbell press, or a motion sensor turning on); switch between them with ‹ › in the overlay
 - **Quick controls**: add lights, switches, fans, scenes, scripts, buttons, locks, covers, media players and sensors; choose 1–6 columns; drag to reorder; rename
   - lights show their colour and brightness; **scroll over a light to dim or brighten it**
   - locks need a second tap, so a stray click can't unlock the door
@@ -34,13 +35,13 @@ The app isn't code-signed, so the first launch needs one extra step:
 
 1. Start the app. Settings opens the first time.
 2. **Connection:** enter your Home Assistant address (e.g. `http://homeassistant.local:8123`, or your external https address to use it away from home) and a **long-lived access token** (your HA profile › Security). The token is encrypted with your system keychain. Click **Test connection**.
-3. **Doorbell:** pick the entity that changes when the button is pressed (e.g. `event.front_door_chime`) and the camera.
+3. **Cameras:** pick your camera and what pops it up – the entity that changes when the doorbell is pressed (e.g. `event.front_door_chime`) or a motion sensor. Add more cameras (up to 4) if you like.
 4. **Quick controls:** search and add the things you want buttons for, choose the number of columns.
 5. **Shortcut:** click the key box and press your combination.
 6. **Placement:** choose a monitor and click **Set position…** to drag the frame into place.
 7. Click **Preview** to try it, then **Save**.
 
-The tray icon menu has **Show front door**, **Quick controls**, **Settings…** and **Quit**. On Windows and Linux, clicking the tray icon toggles the overlay too.
+The tray icon menu has **Show <camera>** for each camera, **Quick controls**, **Settings…** and **Quit**. On Windows and Linux, clicking the tray icon toggles the overlay too.
 
 ## Notes
 

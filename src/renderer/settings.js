@@ -39,9 +39,13 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setStatus(info.status);
 
   bindField('haUrl');
-  bindField('chimeEntity');
-  bindField('cameraEntity');
-  bindField('title');
+  renderCams();
+  $('addCam').onclick = () => {
+    if (S.cameras.length >= 4) return;
+    S.cameras.push({ camera: '', trigger: '', title: 'Camera ' + (S.cameras.length + 1), aspect: [16, 9] });
+    renderCams();
+    markDirty();
+  };
   bindField('showSeconds', (v) => parseInt(v, 10) || 60);
   ['playChime', 'streamAudio', 'showControlsOnRing', 'lockAspect'].forEach((k) => bindCheck(k));
   setupUpdates();
@@ -163,6 +167,47 @@ function fillDatalist(id, list) {
 
 function cleanErr(e) {
   return String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
+// --------------------------------------------------------------------------- cameras
+
+function renderCams() {
+  const box = $('cams');
+  box.innerHTML = '';
+  S.cameras.forEach((c, i) => {
+    const card = document.createElement('div');
+    card.className = 'cam-card';
+    card.innerHTML = `
+      <div class="cam-head">
+        <span class="badge">${svgIcon(UI_ICONS.cctv)}</span>
+        <b>Camera ${i + 1}</b>
+        <span class="spacer"></span>
+        ${S.cameras.length > 1 ? `<button class="mini" data-a="up" title="Move up">${svgIcon(UI_ICONS.up)}</button>
+        <button class="mini" data-a="down" title="Move down">${svgIcon(UI_ICONS.down)}</button>
+        <button class="mini del" data-a="del" title="Remove">${svgIcon(UI_ICONS.del)}</button>` : ''}
+      </div>
+      <label class="row"><span class="lbl">Camera</span>
+        <input data-k="camera" list="cameraList" spellcheck="false" placeholder="camera.front_door" value="${esc(c.camera)}"></label>
+      <label class="row"><span class="lbl">Pops up when<small>Optional – a doorbell press (e.g. <code>event.front_door_chime</code>) or a sensor turning on</small></span>
+        <input data-k="trigger" list="eventList" spellcheck="false" placeholder="event.front_door_chime" value="${esc(c.trigger)}"></label>
+      <label class="row"><span class="lbl">Title</span>
+        <input data-k="title" placeholder="Front Door" maxlength="40" value="${esc(c.title)}"></label>`;
+    card.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
+      c[inp.dataset.k] = inp.value.trim();
+      markDirty();
+    }));
+    card.querySelectorAll('.mini').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.a;
+      if (a === 'del') S.cameras.splice(i, 1);
+      if (a === 'up' && i > 0) [S.cameras[i - 1], S.cameras[i]] = [S.cameras[i], S.cameras[i - 1]];
+      if (a === 'down' && i < S.cameras.length - 1) [S.cameras[i + 1], S.cameras[i]] = [S.cameras[i], S.cameras[i + 1]];
+      renderCams();
+      renderPlaceInfo();
+      markDirty();
+    }));
+    box.appendChild(card);
+  });
+  $('addCam').classList.toggle('hidden', S.cameras.length >= 4);
 }
 
 // --------------------------------------------------------------------------- controls editor
@@ -416,10 +461,11 @@ function renderDisplays() {
 
 function renderPlaceInfo() {
   const p = S.placement;
-  const h = S.lockAspect ? Math.round((p.width * S.aspect[1]) / S.aspect[0]) : p.height;
+  const asp = (S.cameras.find((c) => c.camera) || S.cameras[0]).aspect || [3, 4];
+  const h = S.lockAspect ? Math.round((p.width * asp[1]) / asp[0]) : p.height;
   const where = p.x < 0 ? 'bottom-right corner' : `${p.x}, ${p.y} from the top-left`;
   $('placeInfo').textContent = `Camera ${p.width} × ${h}, ${where}` +
-    (S.lockAspect ? ` · shape ${S.aspect[0]}:${S.aspect[1]}` : '');
+    (S.lockAspect ? ` · shape ${asp[0]}:${asp[1]}` : '');
 }
 
 async function setPosition() {

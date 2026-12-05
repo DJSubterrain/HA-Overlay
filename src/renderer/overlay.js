@@ -12,6 +12,10 @@ let controlsData = [];
 $('close').innerHTML = svgIcon(UI_ICONS.close);
 $('close2').innerHTML = svgIcon(UI_ICONS.close);
 $('close').onclick = $('close2').onclick = () => api.send('overlay:close');
+$('prev').innerHTML = svgIcon(UI_ICONS.left);
+$('next').innerHTML = svgIcon(UI_ICONS.right);
+$('prev').onclick = () => api.send('overlay:switchCamera', -1);
+$('next').onclick = () => api.send('overlay:switchCamera', 1);
 $('sound').onclick = () => {
   video.muted = !video.muted;
   updateSound();
@@ -47,6 +51,11 @@ api.on('overlay:show', (m) => {
   total = m.seconds || 60;
   countdown(m.seconds, false);
 
+  const multi = m.camCount > 1;
+  $('prev').classList.toggle('hidden', !multi);
+  $('next').classList.toggle('hidden', !multi);
+  $('camPos').textContent = multi ? `${m.camPos}/${m.camCount}` : '';
+  $('title').textContent = m.title || 'Camera';
   if (m.showCamera && m.restartCamera) startCamera(m);
   else if (!m.showCamera) stopCamera();
 
