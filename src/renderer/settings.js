@@ -77,7 +77,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   document.querySelectorAll('[data-url]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); api.send('app:openExternal', a.dataset.url); }));
   $('search').addEventListener('input', renderResults);
   $('save').onclick = save;
-  $('preview').onclick = () => api.send('settings:test', S);
+  $('previewBtn').onclick = () => api.send('settings:test', S);
   $('setPos').onclick = setPosition;
   $('corner').onclick = () => { S.placement.x = -1; S.placement.y = -1; renderPlaceInfo(); markDirty(); };
   $('identify').onclick = () => api.send('settings:identify');
