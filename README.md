@@ -54,7 +54,7 @@ The tray icon menu has **Show <camera>** for each camera, **Quick controls**, **
 
 - Battery doorbells (e.g. Nest) take a few seconds to wake and start streaming.
 - It shows over normal and borderless-windowed apps, not over exclusive-fullscreen games.
-- **Linux on Wayland:** Wayland doesn't let apps keep a window above others, position their own windows or use a global shortcut, so use the tray icon, and turn on the timers' **desktop notification** so a finished timer can't hide behind other windows. An X11 session gets the full experience.
+- **Linux on Wayland:** Wayland doesn't let apps keep a window above others, position their own windows or use a global shortcut, so use the tray icon, and turn on the timers' **desktop notification** so a finished timer can't stay hidden. On **KDE Plasma** you can keep the timers (or the camera) on top yourself with a window rule: *System Settings → Window Management → Window Rules → Add New…*, set **Window title** to *Exact match* `HA Overlay – Timers` (or `HA Overlay – Camera`), then add the properties **Keep above other windows: Force – Yes** and **Skip taskbar: Force – Yes**. An X11 session gets the full experience.
 - Settings live in the app's data folder (`%APPDATA%\HA Overlay` on Windows, `~/Library/Application Support/HA Overlay` on macOS, `~/.config/HA Overlay` on Linux).
 - On Windows, the first run picks up the non-secret settings of the older *Doorbell Overlay* app if it finds them; you only need to enter your token again.
 

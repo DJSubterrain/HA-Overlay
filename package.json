@@ -1,7 +1,7 @@
 {
   "name": "ha-overlay",
   "productName": "HA Overlay",
-  "version": "2.5.2",
+  "version": "2.5.3",
   "description": "Pops up your Home Assistant doorbell camera when someone rings, plus a quick-controls panel on a hotkey. Windows, macOS and Linux.",
   "main": "src/main/main.js",
   "author": {
@@ -10,105 +10,9 @@
   },
   "license": "MIT",
   "homepage": "https://github.com/DJSubterrain/HA-Overlay",
-  "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --publish never",
-    "dist:win": "electron-builder --win --publish never",
-    "dist:mac": "electron-builder --mac --publish never",
-    "dist:linux": "electron-builder --linux --publish never"
-  },
   "dependencies": {
     "@mdi/js": "^7.4.47",
     "electron-updater": "^6.8.11"
   },
-  "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.0.12"
-  },
-  "build": {
-    "appId": "io.github.djsubterrain.haoverlay",
-    "productName": "HA Overlay",
-    "artifactName": "HA-Overlay-${version}-${os}-${arch}.${ext}",
-    "directories": {
-      "buildResources": "build",
-      "output": "dist"
-    },
-    "files": [
-      "src/**/*",
-      "assets/**/*",
-      "package.json"
-    ],
-    "afterPack": "build/afterPack.js",
-    "win": {
-      "icon": "build/icon.png",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": false,
-      "artifactName": "HA-Overlay-${version}-win-setup.${ext}"
-    },
-    "portable": {
-      "artifactName": "HA-Overlay-${version}-win-portable.${ext}"
-    },
-    "mac": {
-      "icon": "build/icon.png",
-      "category": "public.app-category.utilities",
-      "identity": null,
-      "hardenedRuntime": false,
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
-      ],
-      "extendInfo": {
-        "LSUIElement": true
-      }
-    },
-    "linux": {
-      "icon": "build/icon.png",
-      "category": "Utility",
-      "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "DJSubterrain",
-        "repo": "HA-Overlay",
-        "releaseType": "release"
-      }
-    ]
-  }
+  "desktopName": "ha-overlay.desktop"
 }

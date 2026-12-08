@@ -194,6 +194,7 @@ function pushControls() {
 
 function createOverlay() {
   overlayWin = new BrowserWindow({
+    title: 'HA Overlay – Camera', // window rules (e.g. KDE's) can match this
     width: 400,
     height: 560,
     show: false,
@@ -441,6 +442,7 @@ const TIMER_PAD = 44; // see-through room around the timers for shadows and fini
 
 function createTimerWin() {
   timerWin = new BrowserWindow({
+    title: 'HA Overlay – Timers', // window rules (e.g. KDE's "Keep above") can match this
     width: 340,
     height: 200,
     show: false,
