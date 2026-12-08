@@ -21,7 +21,10 @@ jobs:
           - os: macos-latest
             target: --mac
           - os: ubuntu-latest
-            target: --linux
+            # No space in the install folder (/opt/HA-Overlay): some desktops split the
+            # launcher's command at a space. The app's own name, and so where its
+            # settings live (~/.config/HA Overlay), stays the same.
+            target: --linux -c.productName=HA-Overlay
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
