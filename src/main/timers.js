@@ -22,6 +22,8 @@ class TimerWatcher extends EventEmitter {
     this.items = new Map();   // key -> item
     this.dismissed = new Set();
     this.listTimers = new Map(); // entity -> last timers from get_timers
+    // Per timer list: the same device's "Stop ringing" button and "Timer ringing" sensor, if it has them.
+    this.ringing = new Map();    // timer list entity -> { stop, sensor }
     this.sources = [];        // chosen entity ids; empty = all
     this.enabled = true;
     this.tickTimer = setInterval(() => this.tick(), 250);
@@ -47,11 +49,18 @@ class TimerWatcher extends EventEmitter {
     }
   }
 
-  /** Entities to watch: what's chosen, or every timer list and helper found. */
-  watched() {
+  /** Timer entities to follow: what's chosen, or every timer list and helper found. */
+  followed() {
     if (!this.enabled) return [];
     const all = this.available.map((a) => a.entity_id);
     return this.sources.length ? this.sources.filter((id) => /^(timer_list|timer)\./.test(id)) : all;
+  }
+
+  /** Entities to watch: the timers, plus the "Timer ringing" sensors of their devices. */
+  watched() {
+    const f = this.followed();
+    const sensors = f.map((id) => (this.ringing.get(id) || {}).sensor).filter(Boolean);
+    return [...f, ...sensors];
   }
 
   async discover() {
@@ -66,13 +75,56 @@ class TimerWatcher extends EventEmitter {
           kind: s.entity_id.startsWith('timer_list.') ? 'list' : 'helper',
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
+      await this.findRingingControls(states);
     } catch { /* keep what we had */ }
     return this.available;
+  }
+
+  /**
+   * Voice satellites ring by themselves when a timer finishes. Many (ESPHome devices such as
+   * converted Echo Dots) have a "Stop ringing" button and a "Timer ringing" sensor on the same
+   * device as their timer list: find them, so dismissing here stops the ringing there and the
+   * other way round.
+   */
+  async findRingingControls(states) {
+    this.ringing.clear();
+    let reg;
+    try {
+      reg = await this.ha.call({ type: 'config/entity_registry/list_for_display' });
+    } catch {
+      return;
+    }
+    const ents = (reg && reg.entities) || [];
+    const deviceOf = new Map(ents.map((e) => [e.ei, e.di]));
+    const exists = new Set((states || []).map((x) => x.entity_id));
+    for (const a of this.available) {
+      if (a.kind !== 'list') continue;
+      const dev = deviceOf.get(a.entity_id);
+      if (!dev) continue;
+      const mine = ents.filter((e) => e.di === dev && exists.has(e.ei)).map((e) => e.ei);
+      const stop = mine.find((id) => /^button\..*stop_(ringing|timer|alarm)/.test(id)) ||
+        mine.find((id) => /^button\..*stop/.test(id));
+      const sensor = mine.find((id) => /^binary_sensor\..*timer_ringing/.test(id)) ||
+        mine.find((id) => /^binary_sensor\..*ringing/.test(id));
+      if (stop || sensor) this.ringing.set(a.entity_id, { stop, sensor });
+    }
   }
 
   /** Called for every state change of a watched entity. */
   onState(id, st, changed) {
     if (!this.enabled || !this.watched().includes(id)) return;
+    if (id.startsWith('binary_sensor.')) {
+      // Stopped on the device itself (its button, or "stop"): dismiss it here too.
+      if (changed && st.state === 'off') {
+        for (const [list, r] of this.ringing) {
+          if (r.sensor !== id) continue;
+          for (const it of [...this.items.values()]) {
+            if (it.entity === list && it.status === 'finished') this.dismiss(it.key);
+          }
+        }
+      }
+      return;
+    }
     if (id.startsWith('timer_list.')) {
       if (changed || !this.listTimers.has(id)) this.refreshList(id);
     } else {
@@ -82,7 +134,7 @@ class TimerWatcher extends EventEmitter {
 
   refreshAll() {
     if (!this.ha || !this.ha.connected) return;
-    for (const id of this.watched()) {
+    for (const id of this.followed()) {
       if (id.startsWith('timer_list.')) this.refreshList(id);
       else if (this.ha.states[id]) this.fromHelper(id, this.ha.states[id]);
     }
@@ -221,8 +273,13 @@ class TimerWatcher extends EventEmitter {
     if (!it || !this.ha || !this.ha.connected) return;
     if (op === 'dismiss') {
       this.dismiss(key);
-      // Also clear the finished timer from the voice assistant's list in Home Assistant.
       if (it.kind === 'list' && it.status === 'finished' && this.clearInHa) {
+        // Stop the voice assistant ringing, then clear the timer from its list.
+        const r = this.ringing.get(it.entity);
+        const ringingNow = r && r.sensor && this.ha.states[r.sensor] ? this.ha.states[r.sensor].state === 'on' : true;
+        if (r && r.stop && ringingNow) {
+          try { await this.ha.callService('button', 'press', r.stop, {}); } catch { /* not ringing */ }
+        }
         try { await this.ha.callService('timer_list', 'remove_timer', it.entity, { timer_id: it.timerId }); } catch { /* already gone */ }
       }
       return;
