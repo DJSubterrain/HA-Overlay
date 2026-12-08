@@ -60,19 +60,8 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   $('token').placeholder = S.hasToken ? 'Saved – leave blank to keep it' : 'Paste the token here';
   $('token').addEventListener('input', markDirty);
 
-  // On Wayland the app normally runs through XWayland (see main.js), where shortcuts,
-  // placement and staying on top work on most desktops.
-  const nativeWayland = info.wayland && !info.xwayland;
-  $('waylandNote').classList.toggle('hidden', !nativeWayland);
-  $('waylandPlace').classList.toggle('hidden', !nativeWayland);
-  $('waylandRow').classList.toggle('hidden', !info.canXWayland);
-  $('waylandX').checked = S.waylandMode === 'xwayland';
-  $('waylandFailed').classList.toggle('hidden', !(info.xwaylandFailed && S.waylandMode !== 'xwayland'));
-  $('waylandX').addEventListener('change', (e) => {
-    S.waylandMode = e.target.checked ? 'xwayland' : 'native';
-    $('waylandRestart').classList.toggle('hidden', e.target.checked === !!info.xwayland);
-    markDirty();
-  });
+  $('waylandNote').classList.toggle('hidden', !info.wayland);
+  $('waylandPlace').classList.toggle('hidden', !info.wayland);
 
   renderColumns();
   renderChips();

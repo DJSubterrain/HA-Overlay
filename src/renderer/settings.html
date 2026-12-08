@@ -127,7 +127,7 @@
           <option value="camera">Camera only</option>
         </select>
       </label>
-      <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're on Wayland, where most desktops don't let apps use global shortcuts. Use the tray icon, or turn on "Keep the overlay and timers on top" under Appearance &amp; general.</div></div>
+      <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're on Wayland, where most desktops don't let apps use global shortcuts. Use the tray icon, or log in with an X11 session.</div></div>
     </div>
   </section>
 
@@ -236,9 +236,9 @@
     <p class="lead">Use <b>Preview</b> (bottom right) to see your changes on screen.</p>
     <div class="cardbox">
       <label class="row switch-row"><span class="lbl">Start when I log in</span><input id="openAtLogin" type="checkbox" class="switch"></label>
-      <label id="waylandRow" class="row switch-row hidden"><span class="lbl">Keep the overlay and timers on top<small>Runs the app through XWayland, so its windows can stay above others and go where you put them, and the shortcut works on most desktops. Takes effect when the app restarts. If it doesn't work with your graphics driver, the app switches it back off by itself.</small></span><input id="waylandX" type="checkbox" class="switch"></label>
-      <div id="waylandFailed" class="row hidden"><span class="lbl"></span><div class="note warn">Keeping windows on top needs XWayland, which didn't work on this computer (usually the graphics driver), so the app turned it off again. You can turn it back on to retry.</div></div>
-      <div id="waylandRestart" class="row hidden"><span class="lbl"></span><div class="note warn">Save, then quit and reopen the app from its tray icon for this to take effect.</div></div>
+      
+      
+      
       <div class="row">
         <span class="lbl">Accent colour</span>
         <div class="inline" id="swatches"></div>
