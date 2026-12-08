@@ -105,6 +105,28 @@ class Updater extends EventEmitter {
     return this.state;
   }
 
+  /** "Check for updates" from the tray: always says what it found. */
+  async checkFromTray() {
+    this.notifiedFor = null; // show the notification again even if we already did for this version
+    const st = await this.check();
+    if (st.status === 'none') {
+      this.notify('HA Overlay is up to date', `You have the latest version (${app.getVersion()}).`);
+    } else if (st.status === 'error') {
+      this.notify('Couldn’t check for updates', st.message || 'Try again later.');
+    } else if (['downloading', 'ready'].includes(st.status)) {
+      this.emit('openSettings');
+    }
+    return st;
+  }
+
+  notify(title, body) {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body });
+    n.on('click', () => this.emit('openSettings'));
+    this.notification = n;
+    n.show();
+  }
+
   found(version) {
     this.set({ status: 'available', version, message: '' });
     // Auto-update: download quietly, install when the overlay isn't showing.

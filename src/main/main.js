@@ -1031,6 +1031,11 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     { label: 'Settings…', click: () => openSettings() },
+    {
+      label: u.status === 'checking' ? 'Checking for updates…' : 'Check for updates',
+      enabled: !['checking', 'downloading'].includes(u.status),
+      click: () => updater.checkFromTray().catch(() => {}),
+    },
     { label: 'Set position…', click: () => openSettings('placement') },
     { type: 'separator' },
     { label: haStatus, enabled: false },
