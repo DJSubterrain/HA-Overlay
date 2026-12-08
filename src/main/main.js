@@ -24,19 +24,62 @@ const FRAMES = { none: 0, minimal: 1, accent: 2, glow: 2, gradient: 3, bezel: 8 
 const frameWidth = (s) => FRAMES[s.frameStyle] ?? 1;
 const TILE_H = 76, TILE_GAP = 8, GRID_PAD = 10, CTRL_HEAD = 46;
 
-// Wayland doesn't let apps keep a window above others or choose where it goes, so on Linux
-// the app runs through XWayland by default, where both work. --ozone-platform on the
-// command line, or "Run as a native Wayland app" in Settings, overrides this.
+// Wayland doesn't let apps keep a window above others or choose where it goes. On Linux the
+// app can run through XWayland instead, where both work: "Keep the overlay and timers on top"
+// in Settings. --ozone-platform on the command line overrides the setting.
+//
+// Some graphics drivers (often NVIDIA's) crash Chromium's GPU process under XWayland, so
+// there the app draws without GPU acceleration (plenty for an overlay, and the usual advice
+// for see-through windows on X11). If XWayland still fails – the GPU process keeps crashing,
+// or the app dies before it has run for a while – it switches itself to native Wayland.
 const waylandSession = isLinux && !!process.env.WAYLAND_DISPLAY;
+const XWAYLAND_TRIAL = () => path.join(app.getPath('userData'), 'xwayland-trial');
 let viaXWayland = false;
 if (waylandSession && process.env.DISPLAY && !process.argv.some((a) => a.startsWith('--ozone-platform'))) {
-  let mode = 'xwayland';
-  try { mode = store.load().waylandMode || 'xwayland'; } catch { /* defaults */ }
+  let saved = {};
+  try { saved = store.load(); } catch { /* defaults */ }
+  let mode = saved.waylandMode || 'native';
+  if (mode !== 'native' && fs.existsSync(XWAYLAND_TRIAL())) {
+    // The last start through XWayland never got going: stay native from now on.
+    mode = 'native';
+    giveUpXWayland(saved);
+  }
   if (mode !== 'native') {
     app.commandLine.appendSwitch('ozone-platform', 'x11');
+    app.disableHardwareAcceleration();
     viaXWayland = true;
+    try {
+      fs.mkdirSync(app.getPath('userData'), { recursive: true });
+      fs.writeFileSync(XWAYLAND_TRIAL(), String(Date.now()));
+    } catch { /* can't mark the trial; carry on */ }
   }
 }
+
+/** Remember that XWayland doesn't work here, and run as a native Wayland app from now on. */
+function giveUpXWayland(saved) {
+  try {
+    const s = saved && Object.keys(saved).length ? saved : store.load();
+    s.waylandMode = 'native';
+    s.xwaylandFailed = true;
+    store.save(s);
+  } catch { /* settings unreadable; the trial file still keeps us native */ }
+}
+
+function endXWaylandTrial() {
+  try { fs.unlinkSync(XWAYLAND_TRIAL()); } catch { /* already gone */ }
+}
+
+let gpuCrashes = 0;
+app.on('child-process-gone', (_e, d) => {
+  if (!viaXWayland || d.type !== 'GPU' || d.reason === 'clean-exit') return;
+  if (++gpuCrashes < 2) return;
+  // Restart as a native Wayland app before Chromium's own fallbacks run out.
+  giveUpXWayland(settings);
+  if (settings) settings.waylandMode = 'native';
+  endXWaylandTrial();
+  app.relaunch({ args: [...process.argv.slice(1).filter((a) => !a.startsWith('--ozone-platform')), '--ozone-platform=wayland'] });
+  app.exit(0);
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -362,10 +405,16 @@ function sendCandidate(camera, sessionId, candidate) {
     .catch(() => {});
 }
 
+// Returns { config } or { error }: a camera without live view is expected, not worth Electron
+// logging a stack trace for every time it pops up.
 ipcMain.handle('webrtc:getConfig', async (_e, { gen }) => {
-  if (!ha || !ha.connected) throw new Error('not connected to Home Assistant');
-  if (gen !== ov.gen) throw new Error('stale');
-  return ha.call({ type: 'camera/webrtc/get_client_config', entity_id: currentCamera() });
+  if (!ha || !ha.connected) return { error: 'not connected to Home Assistant' };
+  if (gen !== ov.gen) return { error: 'stale' };
+  try {
+    return { config: await ha.call({ type: 'camera/webrtc/get_client_config', entity_id: currentCamera() }) };
+  } catch (e) {
+    return { error: (e && e.message) || String(e) };
+  }
 });
 
 ipcMain.on('webrtc:offer', async (_e, { gen, sdp }) => {
@@ -742,6 +791,7 @@ ipcMain.handle('settings:get', () => ({
   wayland: waylandSession,
   xwayland: viaXWayland,
   canXWayland: waylandSession && !!process.env.DISPLAY,
+  xwaylandFailed: !!settings.xwaylandFailed,
   update: updater.state,
   updateMode: updater.mode,
   installsInApp: updater.installsInApp,
@@ -798,7 +848,9 @@ function cleanSettings(incoming) {
   if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
   if (!['none', 'soft', 'strong'].includes(s.shadowStrength)) s.shadowStrength = store.DEFAULTS.shadowStrength;
   s.cameraNotices = s.cameraNotices !== false;
-  s.waylandMode = s.waylandMode === 'native' ? 'native' : 'xwayland';
+  s.waylandMode = s.waylandMode === 'xwayland' ? 'xwayland' : 'native';
+  // Choosing XWayland again is a fresh try.
+  if (s.waylandMode === 'xwayland') delete s.xwaylandFailed;
   if (!['auto', 'notify', 'manual', 'off'].includes(s.updatePolicy)) s.updatePolicy = store.DEFAULTS.updatePolicy;
   const td = store.DEFAULTS.timers;
   const t = s.timers;
@@ -1119,6 +1171,9 @@ app.whenReady().then(() => {
   updater.setPolicy(settings.updatePolicy);
   if (!token()) openSettings('connection');
 
+  // Still running 20 seconds in: XWayland works here.
+  if (viaXWayland) setTimeout(endXWaylandTrial, 20000);
+
   screen.on('display-removed', () => {
     if (ov.visible) hideOverlay();
     if (tw.visible && tw.lastSize) placeTimerWin(tw.lastSize);
@@ -1131,6 +1186,7 @@ app.on('window-all-closed', (e) => {
 });
 
 app.on('will-quit', () => {
+  if (viaXWayland) endXWaylandTrial(); // a normal quit isn't a failed start
   globalShortcut.unregisterAll();
   timers.stop();
   if (ha) ha.stop();

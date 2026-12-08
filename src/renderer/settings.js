@@ -66,10 +66,11 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   $('waylandNote').classList.toggle('hidden', !nativeWayland);
   $('waylandPlace').classList.toggle('hidden', !nativeWayland);
   $('waylandRow').classList.toggle('hidden', !info.canXWayland);
-  $('waylandNative').checked = S.waylandMode === 'native';
-  $('waylandNative').addEventListener('change', (e) => {
-    S.waylandMode = e.target.checked ? 'native' : 'xwayland';
-    $('waylandRestart').classList.toggle('hidden', (S.waylandMode === 'native') === nativeWayland);
+  $('waylandX').checked = S.waylandMode === 'xwayland';
+  $('waylandFailed').classList.toggle('hidden', !(info.xwaylandFailed && S.waylandMode !== 'xwayland'));
+  $('waylandX').addEventListener('change', (e) => {
+    S.waylandMode = e.target.checked ? 'xwayland' : 'native';
+    $('waylandRestart').classList.toggle('hidden', e.target.checked === !!info.xwayland);
     markDirty();
   });
 

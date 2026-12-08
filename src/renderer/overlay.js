@@ -117,7 +117,9 @@ function stopCamera() {
 async function connect(myGen) {
   let cfg;
   try {
-    cfg = await api.invoke('webrtc:getConfig', { gen: myGen });
+    const res = await api.invoke('webrtc:getConfig', { gen: myGen });
+    if (res && res.error) throw new Error(res.error);
+    cfg = res && res.config;
   } catch (e) {
     if (myGen === gen) fallback(cleanErr(e));
     return;

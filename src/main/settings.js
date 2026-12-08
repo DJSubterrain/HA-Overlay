@@ -37,9 +37,9 @@ const DEFAULTS = {
   shadowStrength: 'strong', // none | soft | strong
   openAtLogin: false,
   updatePolicy: 'notify', // auto | notify | manual | off
-  // Linux on Wayland: 'xwayland' runs the app through XWayland so it can stay on top of other
-  // windows and place itself; 'native' runs as a Wayland app. Takes effect after a restart.
-  waylandMode: 'xwayland',
+  // Linux on Wayland: 'native' runs as a Wayland app; 'xwayland' runs it through XWayland so it
+  // can stay on top of other windows and place itself. Takes effect after a restart.
+  waylandMode: 'native',
 
   // Timers from Home Assistant: voice satellites' timer lists and timer helpers.
   timers: {

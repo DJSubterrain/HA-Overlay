@@ -54,7 +54,7 @@ The tray icon menu has **Show <camera>** for each camera, **Quick controls**, **
 
 - Battery doorbells (e.g. Nest) take a few seconds to wake and start streaming.
 - It shows over normal and borderless-windowed apps, not over exclusive-fullscreen games.
-- **Linux on Wayland:** the app runs through XWayland by default, so the overlay and timers can stay on top of other windows and place themselves where you put them; on most desktops the shortcut works too. If you'd rather run it as a native Wayland app, turn on **Run as a native Wayland app** (Settings → Appearance & general) and restart it – Wayland then doesn't let it stay on top, position itself or use a global shortcut, so use the tray icon and turn on the timers' **desktop notification**. Running it with `--ozone-platform=wayland` or `--ozone-platform=x11` overrides the setting.
+- **Linux on Wayland:** Wayland doesn't let apps keep a window above others, position their own windows or use a global shortcut, so use the tray icon. To get all three, turn on **Keep the overlay and timers on top** (Settings → Appearance & general) and restart the app: it then runs through XWayland, without GPU acceleration. If that doesn't work with your graphics driver, the app turns it off again by itself. The timers' **desktop notification** option also helps when other windows cover them. Running it with `--ozone-platform=wayland` or `--ozone-platform=x11` overrides the setting.
 - Settings live in the app's data folder (`%APPDATA%\HA Overlay` on Windows, `~/Library/Application Support/HA Overlay` on macOS, `~/.config/HA Overlay` on Linux).
 - On Windows, the first run picks up the non-secret settings of the older *Doorbell Overlay* app if it finds them; you only need to enter your token again.
 
