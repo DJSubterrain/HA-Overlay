@@ -16,6 +16,7 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
   - show them counting down from the start, or only when they finish
   - six designs: flip clock, glass, LED kitchen timer, nixie tubes, progress ring, egg-timer dial – with any number colour from a colour wheel
   - pause, resume, +1 min and cancel (these act in Home Assistant too); drag a timer by its title to move it
+  - **Dismiss** also stops a voice assistant that's ringing, and stopping it on the device dismisses it on the computer – but only for devices that give Home Assistant a stop button (e.g. `button.…_stop_ringing`, as converted Echo Dots do) and a ringing sensor (`binary_sensor.…_timer_ringing`). Other devices keep ringing until stopped on the device; you can add these two entities to your own ESPHome devices
   - your own alert sound (or two new built-in ones), repeating until dismissed, and a finished animation to catch your eye: pulse, fireworks, liquid wave, ripples, shake or rainbow glow – always, or only when the sound is off
 - **Updates itself** from GitHub Releases (Windows installer and Linux AppImage; on macOS and the portable/.deb builds it tells you about new versions and opens the download page)
 - Six frame designs (none, minimal, accent, glow, gradient, bezel) and a drop shadow, all in your accent colour
