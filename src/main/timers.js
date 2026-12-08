@@ -102,10 +102,9 @@ class TimerWatcher extends EventEmitter {
       const dev = deviceOf.get(a.entity_id);
       if (!dev) continue;
       const mine = ents.filter((e) => e.di === dev && exists.has(e.ei)).map((e) => e.ei);
-      const stop = mine.find((id) => /^button\..*stop_(ringing|timer|alarm)/.test(id)) ||
-        mine.find((id) => /^button\..*stop/.test(id));
-      const sensor = mine.find((id) => /^binary_sensor\..*timer_ringing/.test(id)) ||
-        mine.find((id) => /^binary_sensor\..*ringing/.test(id));
+      // Only buttons clearly meant for this, never some other "stop" the device may have.
+      const stop = mine.find((id) => /^button\..*(stop_(ringing|timers?|alarm)|(timers?|alarm)_stop|dismiss_timers?)/.test(id));
+      const sensor = mine.find((id) => /^binary_sensor\..*(timer_ringing|ringing)/.test(id));
       if (stop || sensor) this.ringing.set(a.entity_id, { stop, sensor });
     }
   }
