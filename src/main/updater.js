@@ -116,11 +116,12 @@ class Updater extends EventEmitter {
       this.notifiedFor = version;
       const n = new Notification({
         title: 'HA Overlay update available',
-        body: this.installsInApp
-          ? `Version ${version} is ready to install – open Settings › About, or use the tray menu.`
-          : `Version ${version} is out. Click to open the download page.`,
+        body: `Version ${version} is available. Click to open the update settings.`,
       });
-      n.on('click', () => (this.installsInApp ? this.emit('openSettings') : this.openDownloads()));
+      // Clicking always opens Settings › About, where Install / Download is.
+      n.on('click', () => this.emit('openSettings'));
+      // Keep a reference: a notification that's been garbage-collected loses its click.
+      this.notification = n;
       n.show();
     }
   }

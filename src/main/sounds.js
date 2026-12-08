@@ -9,6 +9,8 @@ const BUILT_IN = [
   { id: 'dingdong', name: 'Ding-dong', file: path.join(ASSETS, 'chime.wav') },
   { id: 'bell', name: 'Bell', file: path.join(ASSETS, 'bell.wav') },
   { id: 'soft', name: 'Soft rising chime', file: path.join(ASSETS, 'soft.wav') },
+  { id: 'beeps', name: 'Kitchen timer beeps', file: path.join(ASSETS, 'beeps.wav') },
+  { id: 'alarm', name: 'Digital alarm', file: path.join(ASSETS, 'alarm.wav') },
 ];
 
 const TYPES = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' };
@@ -86,4 +88,11 @@ function forCamera(settings, cam) {
   return fileFor(settings, id) ? id : BUILT_IN[0].id;
 }
 
-module.exports = { BUILT_IN, list, dataUrl, add, tidy, forCamera };
+/** Which sound a finished timer plays, or null when timers are silent. */
+function forTimer(settings) {
+  const t = settings.timers || {};
+  if (!t.sound || t.sound === 'none') return null;
+  return fileFor(settings, t.sound) ? t.sound : 'beeps';
+}
+
+module.exports = { BUILT_IN, list, dataUrl, add, tidy, forCamera, forTimer };

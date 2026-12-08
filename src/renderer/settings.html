@@ -21,6 +21,7 @@
     <a href="#controls" data-ic="controls">Quick controls</a>
     <a href="#shortcut" data-ic="keyboard">Shortcut</a>
     <a href="#placement" data-ic="placement">Placement</a>
+    <a href="#timers" data-ic="timer">Timers</a>
     <a href="#general" data-ic="general">Appearance</a>
     <a href="#about" data-ic="about">About</a>
   </nav>
@@ -149,6 +150,81 @@
       <div class="row"><span class="lbl"></span><div id="placeInfo" class="note"></div></div>
       <label class="row switch-row"><span class="lbl">Keep the camera's shape when resizing</span><input id="lockAspect" type="checkbox" class="switch"></label>
       <div id="waylandPlace" class="row hidden"><span class="lbl"></span><div class="note warn">On Wayland your desktop decides where windows go, so the position may not be followed.</div></div>
+    </div>
+  </section>
+
+  <!-- Timers -->
+  <section id="timers" class="sec">
+    <h2>Timers</h2>
+    <p class="lead">Shows timers from Home Assistant on this computer: the ones you set by voice on a voice assistant (an ESP32 satellite, a Voice Preview Edition or a converted Echo Dot), and timer helpers started from a dashboard, the phone app or an automation. Drag a timer by its title to move it.</p>
+    <div class="cardbox">
+      <label class="row switch-row"><span class="lbl">Show timers on this computer</span><input id="tEnabled" type="checkbox" class="switch"></label>
+      <div class="row">
+        <span class="lbl">When to show<small>Either way, a finished timer stays until you dismiss it</small></span>
+        <div id="tShow" class="seg"></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Which timers</span>
+        <div class="tsrc">
+          <label class="inline"><input id="tAll" type="checkbox"> All timers, including ones added later</label>
+          <div id="tSources" class="tsrc-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cardbox" style="margin-top:14px">
+      <div class="row">
+        <span class="lbl">Design</span>
+        <div id="tThemes" class="tthemes"></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Number colour<small>Pick any colour on the wheel, or keep each design's own</small></span>
+        <div class="cwrap">
+          <div class="cw"><canvas id="cwWheel" width="360" height="360"></canvas><div id="cwKnob" class="cw-knob"></div></div>
+          <div class="cw-side">
+            <label class="cw-lbl">Brightness<input id="cwBright" type="range" min="10" max="100" class="vol"></label>
+            <div class="inline"><span id="cwPrev" class="cw-prev"></span><input id="cwHex" class="cw-hex" maxlength="7" spellcheck="false"></div>
+            <div id="cwSwatches" class="cw-sw"></div>
+            <button id="tDigitDefault" class="btn">Use the design's own colour</button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Size</span>
+        <div id="tSize" class="seg"></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Position<small>Top-right corner until you drag it</small></span>
+        <div class="inline"><button id="tCorner" class="btn">Back to the top-right corner</button><span id="tPosInfo" class="note"></span></div>
+      </div>
+    </div>
+
+    <div class="cardbox" style="margin-top:14px">
+      <div class="row">
+        <span class="lbl">Alert sound<small>Plays on this computer when a timer finishes</small></span>
+        <div class="inline">
+          <select id="tSound" class="sound-sel"></select>
+          <button id="tPlay" class="mini play" title="Play"></button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Volume</span>
+        <div class="inline"><input id="tVolume" type="range" min="0" max="100" class="vol"><span id="tVolVal" class="note"></span></div>
+      </div>
+      <label class="row switch-row"><span class="lbl">Repeat until dismissed<small>For up to two minutes</small></span><input id="tRepeat" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Dismiss also clears it in Home Assistant<small>Removes the finished timer from the voice assistant's timer list</small></span><input id="tClear" type="checkbox" class="switch"></label>
+      <div class="row">
+        <span class="lbl">Finished animation<small>To catch your eye</small></span>
+        <div id="tAnims" class="tanims"></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Animate</span>
+        <div id="tAnimWhen" class="seg"></div>
+      </div>
+      <div class="row">
+        <span class="lbl"></span>
+        <div class="inline"><button id="tPreview" class="btn primary">Try it – an 8-second timer</button><span class="note">Uses your unsaved choices</span></div>
+      </div>
     </div>
   </section>
 

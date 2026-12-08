@@ -9,6 +9,7 @@ const { HaClient } = require('./ha');
 const controls = require('./controls');
 const { Updater } = require('./updater');
 const sounds = require('./sounds');
+const { TimerWatcher } = require('./timers');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -36,6 +37,10 @@ let ha = null;
 let haStatus = 'Not connected';
 let registeredHotkey = null;
 const updater = new Updater();
+const timers = new TimerWatcher();
+let timerWin = null;
+// What the timer window shows: real timers, or a preview from Settings (unsaved settings).
+const tw = { visible: false, preview: null, alerting: new Set(), lastSize: null };
 
 // overlay state
 const ov = {
@@ -116,7 +121,11 @@ function token() {
 }
 
 function watchList() {
-  return [...settings.cameras.map((c) => c.trigger), ...settings.controls.map((c) => c.entity_id)].filter(Boolean);
+  return [
+    ...settings.cameras.map((c) => c.trigger),
+    ...settings.controls.map((c) => c.entity_id),
+    ...timers.watched(),
+  ].filter(Boolean);
 }
 
 function send(win, channel, data) {
@@ -134,8 +143,16 @@ function startHa() {
     return;
   }
   ha = new HaClient(settings.haUrl, t);
+  timers.setClient(ha);
   ha.on('status', setStatus);
+  ha.on('connected', async () => {
+    // Timer lists appear when a voice satellite is added, so look for them on every connect.
+    await timers.discover();
+    if (ha) await ha.setWatch(watchList());
+    timers.refreshAll();
+  });
   ha.on('state', (id, st, changed) => {
+    timers.onState(id, st, changed);
     if (changed && !['unavailable', 'unknown', ''].includes(st.state)) {
       settings.cameras.forEach((c, i) => {
         if (c.trigger !== id || !c.camera) return;
@@ -405,6 +422,195 @@ function gcd(a, b) {
   return Math.max(1, a);
 }
 
+// ---------------------------------------------------------------------------- timers
+
+const TIMER_PAD = 44; // see-through room around the timers for shadows and finish animations
+
+function createTimerWin() {
+  timerWin = new BrowserWindow({
+    width: 340,
+    height: 200,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    type: isMac ? 'panel' : undefined,
+    webPreferences: {
+      preload: PRELOAD,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  timerWin.setAlwaysOnTop(true, 'screen-saver');
+  if (isMac) timerWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  timerWin.loadFile(path.join(RENDERER, 'timer.html'));
+  timerWin.webContents.on('did-finish-load', () => renderTimers());
+  // Dragging the timers somewhere remembers the spot.
+  timerWin.on('moved', () => {
+    if (tw.preview || !timerWin) return;
+    const b = timerWin.getBounds();
+    const d = screen.getDisplayMatching(b);
+    settings.timers.placement = { displayId: d.id, x: b.x - d.workArea.x, y: b.y - d.workArea.y };
+    store.save(settings);
+  });
+  timerWin.on('closed', () => { timerWin = null; });
+}
+
+function timerSettings() {
+  return (tw.preview && tw.preview.s) || settings.timers;
+}
+
+/** Whether a finished timer gets its attention animation with these settings. */
+function timerAnimates(t) {
+  if (!t.animation || t.animation === 'none') return false;
+  if (t.animateWhen !== 'muted') return true;
+  return !t.sound || t.sound === 'none' || !(t.volume > 0);
+}
+
+function renderTimers() {
+  if (!timerWin) return;
+  const t = timerSettings();
+  const s = tw.preview ? tw.preview.full : settings;
+  let items = tw.preview ? tw.preview.items : timers.list();
+  if (!tw.preview && t.show === 'finished') items = items.filter((x) => x.status === 'finished');
+  if (!tw.preview && !t.enabled) items = [];
+
+  send(timerWin, 'timer:render', {
+    items,
+    theme: t.theme,
+    size: t.size,
+    digitColor: t.digitColor || '',
+    accent: s.accent,
+    animation: timerAnimates(t) ? t.animation : 'none',
+    pad: TIMER_PAD,
+    preview: !!tw.preview,
+  });
+
+  // Stop the alert sound once nothing finished is left on screen.
+  const finished = new Set(items.filter((x) => x.status === 'finished').map((x) => x.key));
+  if (tw.alerting.size && ![...tw.alerting].some((k) => finished.has(k))) {
+    tw.alerting.clear();
+    send(timerWin, 'timer:stopAlert');
+  }
+
+  if (items.length && !tw.visible) {
+    tw.visible = true;
+    if (tw.lastSize) placeTimerWin(tw.lastSize);
+    timerWin.showInactive();
+    timerWin.setAlwaysOnTop(true, 'screen-saver');
+    timerWin.moveTop();
+    setTimerClickThrough(true);
+  } else if (!items.length && tw.visible) {
+    tw.visible = false;
+    timerWin.hide();
+  }
+}
+
+function placeTimerWin(size) {
+  if (!timerWin) return;
+  const t = settings.timers;
+  const p = t.placement || {};
+  const d = screen.getAllDisplays().find((x) => x.id === p.displayId) || screen.getPrimaryDisplay();
+  const wa = d.workArea;
+  const w = Math.max(120, Math.min(Math.round(size.w), wa.width));
+  const h = Math.max(80, Math.min(Math.round(size.h), wa.height));
+  // Default spot: top-right corner. A spot the timers were dragged to keeps its top-left.
+  let x = p.x < 0 ? wa.x + wa.width - w - MARGIN + TIMER_PAD : wa.x + p.x;
+  let y = p.y < 0 ? wa.y + MARGIN - TIMER_PAD : wa.y + p.y;
+  x = Math.max(wa.x - TIMER_PAD, Math.min(x, wa.x + wa.width - w + TIMER_PAD));
+  y = Math.max(wa.y - TIMER_PAD, Math.min(y, wa.y + wa.height - h + TIMER_PAD));
+  timerWin.setBounds({ x, y, width: w, height: h });
+}
+
+function setTimerClickThrough(on) {
+  if (!timerWin || isLinux) return;
+  timerWin.setIgnoreMouseEvents(on, { forward: true });
+}
+
+timers.on('update', () => { if (!tw.preview) renderTimers(); });
+timers.on('finished', (item) => {
+  if (tw.preview) return;
+  alertTimer(item.key, settings.timers, settings);
+});
+
+function alertTimer(key, t, s) {
+  tw.alerting.add(key);
+  const id = sounds.forTimer({ ...s, timers: t });
+  if (!id) return;
+  send(timerWin, 'timer:alert', {
+    id,
+    volume: Math.max(0, Math.min(100, t.volume ?? 80)) / 100,
+    repeat: t.repeat !== false,
+  });
+}
+
+ipcMain.on('timer:size', (_e, size) => {
+  if (!size || !(size.w > 0) || !(size.h > 0)) return;
+  tw.lastSize = size;
+  if (tw.visible) placeTimerWin(size);
+});
+ipcMain.on('timer:interactive', (_e, v) => setTimerClickThrough(!v));
+ipcMain.on('timer:action', async (_e, { key, op }) => {
+  if (tw.preview) {
+    // Preview: buttons only affect the pretend timer.
+    const it = tw.preview.items.find((x) => x.key === key);
+    if (op === 'dismiss' || op === 'cancel' || !it) endTimerPreview();
+    else if (op === 'pause' && it.status === 'active') Object.assign(it, { status: 'paused', remaining: (it.endsAt - Date.now()) / 1000, endsAt: null });
+    else if (op === 'resume' && it.status === 'paused') Object.assign(it, { status: 'active', endsAt: Date.now() + it.remaining * 1000 });
+    else if (op === 'add' && it.status === 'active') { it.endsAt += 60000; it.total += 60; }
+    renderTimers();
+    return;
+  }
+  try { await timers.action(key, op); } catch { /* the next update shows the real state */ }
+});
+
+// Settings › Timers › Preview: a short pretend timer that counts down, then finishes.
+ipcMain.on('timers:preview', (_e, incoming) => {
+  const full = cleanSettings(incoming);
+  endTimerPreview();
+  const now = Date.now();
+  tw.preview = {
+    s: full.timers,
+    full,
+    items: [{ key: 'preview', name: 'Pasta', device: 'Preview', status: 'active', endsAt: now + 8000, remaining: 8, total: 8 }],
+  };
+  tw.preview.tick = setInterval(() => {
+    const it = tw.preview && tw.preview.items[0];
+    if (it && it.status === 'active' && it.endsAt <= Date.now()) {
+      Object.assign(it, { status: 'finished', endsAt: null, remaining: 0, finishedAt: Date.now() });
+      renderTimers();
+      alertTimer('preview', full.timers, full);
+    }
+  }, 250);
+  tw.preview.end = setTimeout(endTimerPreview, 45000);
+  renderTimers();
+});
+
+function endTimerPreview() {
+  if (!tw.preview) return;
+  clearInterval(tw.preview.tick);
+  clearTimeout(tw.preview.end);
+  tw.preview = null;
+  tw.alerting.clear();
+  send(timerWin, 'timer:stopAlert');
+  renderTimers();
+}
+
+ipcMain.handle('timers:sources', async () => {
+  if (!ha || !ha.connected) return { connected: false, list: timers.available };
+  return { connected: true, list: await timers.discover() };
+});
+
 // ---------------------------------------------------------------------------- hotkey
 
 function registerHotkey(accel) {
@@ -553,6 +759,23 @@ function cleanSettings(incoming) {
   if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
   if (!['none', 'soft', 'strong'].includes(s.shadowStrength)) s.shadowStrength = store.DEFAULTS.shadowStrength;
   if (!['auto', 'notify', 'manual', 'off'].includes(s.updatePolicy)) s.updatePolicy = store.DEFAULTS.updatePolicy;
+  const td = store.DEFAULTS.timers;
+  const t = s.timers;
+  const pick = (v, ok, d) => (ok.includes(v) ? v : d);
+  t.enabled = t.enabled !== false;
+  t.sources = (t.sources || []).filter((x) => typeof x === 'string' && /^(timer_list|timer)\.[a-z0-9_]+$/.test(x)).slice(0, 50);
+  t.show = pick(t.show, ['countdown', 'finished'], td.show);
+  t.theme = pick(t.theme, ['flip', 'glass', 'led', 'nixie', 'ring', 'dial'], td.theme);
+  t.size = pick(t.size, ['small', 'medium', 'large'], td.size);
+  t.digitColor = /^#[0-9a-f]{6}$/i.test(t.digitColor || '') ? t.digitColor.toLowerCase() : '';
+  t.animation = pick(t.animation, ['none', 'pulse', 'fireworks', 'wave', 'ripples', 'shake', 'rainbow'], td.animation);
+  t.animateWhen = pick(t.animateWhen, ['always', 'muted'], td.animateWhen);
+  if (!(t.sound === 'none' || soundIds.has(t.sound))) t.sound = td.sound;
+  const tv = parseInt(t.volume, 10);
+  t.volume = Number.isFinite(tv) ? Math.max(0, Math.min(100, tv)) : 80;
+  t.repeat = t.repeat !== false;
+  t.clearInHa = t.clearInHa !== false;
+  t.placement = { ...td.placement, ...(t.placement || {}) };
   delete s.autoUpdate;
   s.tokenEnc = settings.tokenEnc;
   s.tokenPlain = settings.tokenPlain;
@@ -572,8 +795,11 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
 
   const hotkeyOk = registerHotkey(settings.hotkey);
   updater.setPolicy(settings.updatePolicy);
+  timers.configure(settings.timers);
   if (reconnect) startHa();
-  else if (ha) ha.setWatch(watchList());
+  else if (ha) ha.setWatch(watchList()).then(() => timers.refreshAll());
+  endTimerPreview();
+  renderTimers();
   buildTrayMenu();
   return { ok: true, hotkeyOk };
 });
@@ -826,22 +1052,30 @@ function createTray() {
 
 app.on('second-instance', () => openSettings());
 
+// Windows only shows notifications (like "update available") for an app with an ID.
+if (process.platform === 'win32') app.setAppUserModelId('io.github.djsubterrain.haoverlay');
+
 app.whenReady().then(() => {
   if (isMac && app.dock) app.dock.hide();
   settings = store.load();
   if (settings._importedLegacy) store.save(settings);
   createTray();
   createOverlay();
+  createTimerWin();
+  timers.configure(settings.timers);
   registerHotkey(settings.hotkey);
   startHa();
   updater.init();
   updater.on('state', (st) => { send(settingsWin, 'update:state', st); buildTrayMenu(); });
   updater.on('openSettings', () => openSettings('about'));
-  updater.isBusy = () => ov.visible || !!positionWin;
+  updater.isBusy = () => ov.visible || tw.visible || !!positionWin;
   updater.setPolicy(settings.updatePolicy);
   if (!token()) openSettings('connection');
 
-  screen.on('display-removed', () => { if (ov.visible) hideOverlay(); });
+  screen.on('display-removed', () => {
+    if (ov.visible) hideOverlay();
+    if (tw.visible && tw.lastSize) placeTimerWin(tw.lastSize);
+  });
 });
 
 app.on('window-all-closed', (e) => {
@@ -851,5 +1085,6 @@ app.on('window-all-closed', (e) => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  timers.stop();
   if (ha) ha.stop();
 });

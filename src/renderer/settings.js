@@ -71,6 +71,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   renderSwatches();
   renderFrames();
   renderShadows();
+  setupTimers();
 
   $('testConn').onclick = () => loadEntities(true);
   $('tokenHelp').onclick = (e) => { e.preventDefault(); api.send('app:openExternal', ($('haUrl').value || S.haUrl).replace(/\/+$/, '') + '/profile/security'); };
@@ -156,6 +157,7 @@ async function loadEntities(fromButton) {
     out.textContent = `Connected – ${entities.length} entities found.`;
     fillDatalist('eventList', entities.filter((e) => /^(event|binary_sensor)\./.test(e.entity_id)));
     fillDatalist('cameraList', entities.filter((e) => e.domain === 'camera'));
+    loadTimerSources();
     renderControls();
     renderResults();
   } catch (e) {
@@ -292,6 +294,7 @@ async function addSound() {
     S.chimeSound = snd.id;
     renderChime();
     renderCams();
+    renderTimerSound();
     markDirty();
     chimeMsg(`Added “${snd.name}”. Press Save to keep it.`, 'note ok');
     previewSound(snd.id);
@@ -305,8 +308,10 @@ function removeSound() {
   S.customSounds = S.customSounds.filter((c) => c.id !== id);
   S.chimeSound = 'dingdong';
   S.cameras.forEach((c) => { if (c.chime === id) c.chime = 'default'; });
+  if (S.timers.sound === id) S.timers.sound = 'beeps';
   renderChime();
   renderCams();
+  renderTimerSound();
   markDirty();
   chimeMsg('Sound removed. Press Save to finish.', 'note');
 }
@@ -628,6 +633,252 @@ function renderShadows() {
     b.onclick = () => { S.shadowStrength = k; renderShadows(); renderFrames(); markDirty(); };
     box.appendChild(b);
   }
+}
+
+// --------------------------------------------------------------------------- timers
+
+const T_THEMES = [
+  ['flip', 'Flip clock', '<div class="tt-flip"><b>1</b><b>2</b><i>:</i><b>3</b><b>4</b></div>'],
+  ['glass', 'Glass', '<div class="tt-glass">12:34</div>'],
+  ['led', 'LED kitchen timer', '<div class="tt-led">12:34</div>'],
+  ['nixie', 'Nixie tubes', '<div class="tt-nixie"><b>1</b><b>2</b><i></i><b>3</b><b>4</b></div>'],
+  ['ring', 'Progress ring', '<svg viewBox="0 0 40 40" class="tt-ring"><circle cx="20" cy="20" r="16"/><circle cx="20" cy="20" r="16" class="p"/></svg>'],
+  ['dial', 'Egg-timer dial', '<svg viewBox="0 0 40 40" class="tt-dial"><circle cx="20" cy="20" r="17"/><path d="M20,20L20,6A14,14 0 0,1 33.3,24.3Z"/><line x1="20" y1="20" x2="33.3" y2="24.3"/></svg>'],
+];
+const T_ANIMS = [
+  ['none', 'None'], ['pulse', 'Pulse'], ['fireworks', 'Fireworks'], ['wave', 'Liquid wave'],
+  ['ripples', 'Ripples'], ['shake', 'Shake'], ['rainbow', 'Rainbow glow'],
+];
+let timerSources = [];
+
+function segButtons(boxId, options, get, set) {
+  const box = $(boxId);
+  box.innerHTML = '';
+  for (const [k, label] of options) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.className = get() === k ? 'on' : '';
+    b.onclick = () => { set(k); segButtons(boxId, options, get, set); markDirty(); };
+    box.appendChild(b);
+  }
+}
+
+function setupTimers() {
+  const T = S.timers;
+  $('tEnabled').checked = T.enabled !== false;
+  $('tEnabled').onchange = () => { T.enabled = $('tEnabled').checked; markDirty(); };
+  segButtons('tShow', [['countdown', 'Count down from the start'], ['finished', 'Only when it finishes']], () => T.show, (v) => { T.show = v; });
+  segButtons('tSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], () => T.size, (v) => { T.size = v; });
+  segButtons('tAnimWhen', [['always', 'Always'], ['muted', 'Only when the sound is off']], () => T.animateWhen, (v) => { T.animateWhen = v; });
+  renderTimerThemes();
+  renderTimerAnims();
+  setupColourWheel();
+
+  $('tAll').checked = !T.sources.length;
+  $('tAll').onchange = () => {
+    T.sources = $('tAll').checked ? [] : timerSources.map((x) => x.entity_id);
+    renderTimerSources();
+    markDirty();
+  };
+
+  $('tPlay').innerHTML = svgIcon(UI_ICONS.play);
+  renderTimerSound();
+  $('tSound').onchange = (e) => { T.sound = e.target.value; markDirty(); if (T.sound !== 'none') previewTimerSound(); };
+  $('tPlay').onclick = previewTimerSound;
+  $('tVolume').value = T.volume ?? 80;
+  $('tVolVal').textContent = (T.volume ?? 80) + '%';
+  $('tVolume').oninput = (e) => { T.volume = parseInt(e.target.value, 10); $('tVolVal').textContent = T.volume + '%'; markDirty(); };
+  $('tVolume').onchange = previewTimerSound;
+  $('tRepeat').checked = T.repeat !== false;
+  $('tRepeat').onchange = () => { T.repeat = $('tRepeat').checked; markDirty(); };
+  $('tClear').checked = T.clearInHa !== false;
+  $('tClear').onchange = () => { T.clearInHa = $('tClear').checked; markDirty(); };
+
+  $('tCorner').onclick = () => { T.placement = { displayId: null, x: -1, y: -1 }; renderTimerPos(); markDirty(); };
+  renderTimerPos();
+  $('tPreview').onclick = () => api.send('timers:preview', S);
+  loadTimerSources();
+}
+
+// ---- colour wheel for the timer numbers (hue around the wheel, strength outwards, brightness slider)
+
+const cw = { h: 0, s: 1, v: 1 };
+const CW_SWATCHES = ['#ffffff', '#ff3b2f', '#ff8a1f', '#ffd166', '#4cd18a', '#26c6da', '#4fc3f7', '#7c8cff', '#b388ff', '#ff6fae'];
+
+function hsvToHex(h, s, v) {
+  const f = (n) => {
+    const k = (n + h / 60) % 6;
+    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+  };
+  return '#' + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+
+function hexToHsv(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s: max ? d / max : 0, v: max };
+}
+
+function drawWheel() {
+  const cv = $('cwWheel');
+  const c = cv.getContext('2d');
+  const W = cv.width, R = W / 2;
+  const img = c.createImageData(W, W);
+  for (let y = 0; y < W; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - R, dy = y - R, d = Math.sqrt(dx * dx + dy * dy);
+      const i = (y * W + x) * 4;
+      if (d > R) { img.data[i + 3] = 0; continue; }
+      const hex = hsvToHex((Math.atan2(dy, dx) * 180 / Math.PI + 450) % 360, d / R, cw.v);
+      const n = parseInt(hex.slice(1), 16);
+      img.data[i] = n >> 16; img.data[i + 1] = (n >> 8) & 255; img.data[i + 2] = n & 255;
+      img.data[i + 3] = d > R - 1.5 ? Math.round((R - d) / 1.5 * 255) : 255;
+    }
+  }
+  c.putImageData(img, 0, 0);
+}
+
+function placeKnob() {
+  const a = (cw.h - 90) * Math.PI / 180;
+  const k = $('cwKnob');
+  k.style.left = (50 + Math.cos(a) * cw.s * 50) + '%';
+  k.style.top = (50 + Math.sin(a) * cw.s * 50) + '%';
+  k.style.background = hsvToHex(cw.h, cw.s, cw.v);
+}
+
+function setDigit(hex, fromWheel) {
+  S.timers.digitColor = hex;
+  if (hex && !fromWheel) {
+    const v = hexToHsv(hex);
+    const redraw = Math.abs(v.v - cw.v) > 0.001;
+    Object.assign(cw, v);
+    $('cwBright').value = Math.round(cw.v * 100);
+    if (redraw) drawWheel();
+  }
+  renderDigit();
+  markDirty();
+}
+
+function renderDigit() {
+  const hex = S.timers.digitColor || '';
+  $('cwPrev').style.background = hex || 'repeating-linear-gradient(45deg,#444 0 4px,#2a2a2a 4px 8px)';
+  if (document.activeElement !== $('cwHex')) $('cwHex').value = hex || '';
+  $('cwHex').placeholder = 'Design’s own';
+  $('cwKnob').classList.toggle('hidden', !hex);
+  if (hex) placeKnob();
+  $('tDigitDefault').disabled = !hex;
+  const box = $('tThemes');
+  if (hex) box.style.setProperty('--tdigit', hex);
+  else box.style.removeProperty('--tdigit');
+}
+
+function setupColourWheel() {
+  if (S.timers.digitColor) Object.assign(cw, hexToHsv(S.timers.digitColor));
+  $('cwBright').value = Math.round(cw.v * 100);
+  drawWheel();
+  const wheel = $('cwWheel');
+  const pick = (e) => {
+    const r = wheel.getBoundingClientRect();
+    const dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
+    cw.h = (Math.atan2(dy, dx) * 180 / Math.PI + 450) % 360;
+    cw.s = Math.min(1, Math.sqrt(dx * dx + dy * dy) / (r.width / 2));
+    setDigit(hsvToHex(cw.h, cw.s, cw.v), true);
+  };
+  wheel.addEventListener('pointerdown', (e) => { wheel.setPointerCapture(e.pointerId); pick(e); });
+  wheel.addEventListener('pointermove', (e) => { if (wheel.hasPointerCapture(e.pointerId)) pick(e); });
+  $('cwBright').addEventListener('input', (e) => {
+    cw.v = parseInt(e.target.value, 10) / 100;
+    drawWheel();
+    if (S.timers.digitColor) setDigit(hsvToHex(cw.h, cw.s, cw.v), true);
+  });
+  $('cwHex').addEventListener('change', (e) => {
+    let v = e.target.value.trim();
+    if (v && v[0] !== '#') v = '#' + v;
+    if (/^#[0-9a-f]{6}$/i.test(v)) setDigit(v.toLowerCase());
+    else if (!v) setDigit('');
+    else renderDigit();
+  });
+  $('cwSwatches').innerHTML = CW_SWATCHES.map((c) => `<button class="sw" style="background:${c}" data-c="${c}" title="${c}"></button>`).join('');
+  $('cwSwatches').querySelectorAll('button').forEach((b) => { b.onclick = () => setDigit(b.dataset.c); });
+  $('tDigitDefault').onclick = () => setDigit('');
+  renderDigit();
+}
+
+function renderTimerPos() {
+  const p = S.timers.placement || {};
+  $('tPosInfo').textContent = p.x < 0 ? 'In the top-right corner' : 'Where you last dragged it';
+}
+
+function renderTimerThemes() {
+  const box = $('tThemes');
+  box.innerHTML = '';
+  for (const [k, label, sample] of T_THEMES) {
+    const b = document.createElement('button');
+    b.className = 'tt' + (S.timers.theme === k ? ' on' : '');
+    b.innerHTML = `<div class="tt-face">${sample}</div><span>${label}</span>`;
+    b.onclick = () => { S.timers.theme = k; renderTimerThemes(); markDirty(); };
+    box.appendChild(b);
+  }
+}
+
+function renderTimerAnims() {
+  const box = $('tAnims');
+  box.innerHTML = '';
+  for (const [k, label] of T_ANIMS) {
+    const b = document.createElement('button');
+    b.className = 'ta ta-' + k + (S.timers.animation === k ? ' on' : '');
+    b.innerHTML = `<span class="ta-demo"><i></i></span>${label}`;
+    b.onclick = () => { S.timers.animation = k; renderTimerAnims(); markDirty(); };
+    box.appendChild(b);
+  }
+}
+
+function renderTimerSound() {
+  const T = S.timers;
+  $('tSound').innerHTML = `<option value="none"${T.sound === 'none' ? ' selected' : ''}>None – silent</option>` + soundOptions(T.sound);
+}
+
+async function previewTimerSound() {
+  const T = S.timers;
+  if (!T.sound || T.sound === 'none') return;
+  try {
+    const url = await api.invoke('chime:data', { id: T.sound, customSounds: S.customSounds });
+    if (previewAudio) previewAudio.pause();
+    previewAudio = new Audio(url);
+    previewAudio.volume = (T.volume ?? 80) / 100;
+    await previewAudio.play();
+  } catch { /* ignore */ }
+}
+
+async function loadTimerSources() {
+  try {
+    const r = await api.invoke('timers:sources');
+    timerSources = r.list || [];
+  } catch {
+    timerSources = [];
+  }
+  renderTimerSources();
+}
+
+function renderTimerSources() {
+  const T = S.timers;
+  const box = $('tSources');
+  const all = !T.sources.length;
+  if (!timerSources.length) {
+    box.innerHTML = '<div class="note">No timers found yet. Voice assistants show up once Home Assistant is 2026.12 or newer; timer helpers are under Settings › Devices &amp; services › Helpers in Home Assistant.</div>';
+    return;
+  }
+  box.innerHTML = timerSources.map((x) => `<label class="tsrc-item${all ? ' dim' : ''}"><input type="checkbox" data-id="${esc(x.entity_id)}"${all || T.sources.includes(x.entity_id) ? ' checked' : ''}${all ? ' disabled' : ''}>
+      <span>${esc(x.name)}</span><small>${x.kind === 'list' ? 'Voice assistant timers' : 'Timer helper'} · ${esc(x.entity_id)}</small></label>`).join('');
+  box.querySelectorAll('input').forEach((inp) => inp.addEventListener('change', () => {
+    const id = inp.dataset.id;
+    T.sources = T.sources.filter((x) => x !== id);
+    if (inp.checked) T.sources.push(id);
+    markDirty();
+  }));
 }
 
 // --------------------------------------------------------------------------- updates

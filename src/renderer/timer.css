@@ -1,0 +1,197 @@
+/* Timer window: transparent, with one card per timer. --s scales everything (small/medium/large). */
+html, body { background: transparent; overflow: hidden; user-select: none; }
+:root { --s: 1; --pad: 44px; }
+
+#stage { position: relative; display: inline-block; }
+#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
+#stack {
+  display: flex; flex-direction: column; gap: calc(12px * var(--s));
+  padding: var(--pad);
+  width: calc(270px * var(--s) + var(--pad) * 2);
+}
+
+.tcard {
+  position: relative; overflow: hidden;
+  border-radius: calc(18px * var(--s));
+  padding: calc(10px * var(--s)) calc(14px * var(--s)) calc(10px * var(--s));
+  font-size: calc(14px * var(--s));
+  background: #151922; color: #e9edf3;
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .4);
+}
+.tcard > * { position: relative; z-index: 1; }
+.tcard > canvas.wave { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+
+.thead {
+  display: flex; align-items: center; gap: .45em;
+  -webkit-app-region: drag; cursor: move;
+  font-size: .86em; letter-spacing: .02em; margin-bottom: .35em; min-width: 0;
+}
+.tic { color: var(--accent); font-size: 1.15em; display: flex; }
+.tname { font-weight: 700; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tdev { margin-left: auto; color: #9aa4b2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; font-size: .92em; }
+
+.tface { display: flex; justify-content: center; align-items: center; padding: .25em 0; }
+.paused .tface { opacity: .55; }
+.paused .tname::after { content: ' · paused'; color: #ffc857; text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+.tfoot { display: flex; align-items: center; gap: .5em; margin-top: .45em; -webkit-app-region: no-drag; }
+.tfoot .spacer { flex: 1; }
+.tbtn {
+  -webkit-app-region: no-drag;
+  border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06);
+  border-radius: 999px; padding: .3em .8em; cursor: pointer; font-size: .86em; font-weight: 600;
+}
+.tbtn:hover { background: rgba(255, 255, 255, .14); }
+.tbtn.icon { width: 2.1em; height: 2.1em; padding: 0; display: grid; place-items: center; font-size: .95em; }
+.tbtn.cancel:hover { background: rgba(255, 107, 94, .25); border-color: rgba(255, 107, 94, .5); }
+.tbtn.dismiss { margin-left: auto; background: var(--accent); color: #071018; border-color: transparent; padding: .45em 1.2em; font-size: .95em; }
+.tup { font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.done .tface { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { opacity: .35; } }
+
+/* ------------------------------------------------------------------ 1. Flip clock */
+.theme-flip { background: linear-gradient(#1d1d1f, #111113); }
+.flip-row { display: flex; align-items: center; gap: .18em; font-size: calc(46px * var(--s)); }
+.flip {
+  position: relative; width: .74em; height: 1.18em; border-radius: .09em;
+  font-family: "DIN Alternate", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif; font-weight: 700;
+  perspective: 3em; box-shadow: 0 .06em .12em rgba(0, 0, 0, .6);
+}
+.flip .half { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; background: #2b2b2e; color: var(--digit, #f4f4f2); }
+.flip .half span { display: block; height: 1.18em; line-height: 1.18em; text-align: center; }
+.flip .top, .flip .leaf-top { top: 0; border-radius: .09em .09em 0 0; background: linear-gradient(#323236, #2a2a2d); }
+.flip .bot, .flip .leaf-bot { bottom: 0; border-radius: 0 0 .09em .09em; }
+.flip .bot span, .flip .leaf-bot span { margin-top: -.59em; }
+.flip::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - .5px); height: 1px; background: rgba(0, 0, 0, .7); z-index: 3; }
+.flip .leaf-top, .flip .leaf-bot { display: none; backface-visibility: hidden; z-index: 2; }
+.flip .leaf-top { transform-origin: bottom; }
+.flip .leaf-bot { transform-origin: top; transform: rotateX(90deg); }
+.flip.go .leaf-top { display: block; animation: flipTop .3s ease-in forwards; }
+.flip.go .leaf-bot { display: block; animation: flipBot .3s .3s ease-out forwards; }
+@keyframes flipTop { to { transform: rotateX(-90deg); } }
+@keyframes flipBot { from { transform: rotateX(90deg); } to { transform: rotateX(0); } }
+.flip-colon { display: flex; flex-direction: column; gap: .22em; padding: 0 .04em; }
+.flip-colon i { width: .12em; height: .12em; border-radius: 50%; background: var(--digit, #d8d8d4); }
+
+/* ------------------------------------------------------------------ 2. Glass */
+.theme-glass {
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(255, 255, 255, .22), transparent 55%),
+    linear-gradient(145deg, rgba(74, 90, 118, .84), rgba(18, 23, 34, .9));
+  border: 1px solid rgba(255, 255, 255, .28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 14px 34px rgba(0, 0, 0, .45);
+}
+.gl-time {
+  font-size: calc(50px * var(--s)); font-weight: 300; letter-spacing: .02em;
+  font-variant-numeric: tabular-nums; color: #fff;
+  --glow: var(--digit, var(--accent));
+  text-shadow: 0 0 .12em var(--glow), 0 0 .35em var(--glow), 0 0 .8em var(--glow);
+}
+.gl-bar { position: absolute; left: 0; right: 0; bottom: -.25em; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.tface { position: relative; }
+.gl-bar i { display: block; height: 100%; background: var(--digit, var(--accent)); box-shadow: 0 0 8px var(--digit, var(--accent)); transition: width .2s linear; }
+.has-digit .gl-time { color: color-mix(in srgb, var(--digit) 40%, #fff); }
+
+/* ------------------------------------------------------------------ 3. LED kitchen timer */
+.theme-led { background: linear-gradient(#0b0b0c, #050505); border-color: rgba(255, 255, 255, .06); }
+.led-svg { height: calc(58px * var(--s)); width: auto; overflow: visible; }
+.theme-led { --led: var(--digit, #ff3b2f); }
+.led-svg .seg { fill: color-mix(in srgb, var(--led) 9%, transparent); }
+.led-svg .seg.on { fill: var(--led); filter: drop-shadow(0 0 2px var(--led)) drop-shadow(0 0 5px color-mix(in srgb, var(--led) 70%, transparent)); }
+.led-svg .led-dot { fill: var(--led); filter: drop-shadow(0 0 3px var(--led)); }
+.theme-led .tic { color: var(--led); }
+.theme-led .tup { color: var(--led); }
+.theme-led.done .tbtn.dismiss { background: var(--led); color: #fff; }
+
+/* ------------------------------------------------------------------ 4. Nixie tubes */
+.theme-nixie { background: linear-gradient(#2a1d14, #140d08); border-color: rgba(255, 170, 90, .18); }
+.theme-nixie { --nx: var(--digit, #ff8a1f); }
+.theme-nixie .tic, .theme-nixie .tup { color: var(--nx); }
+.theme-nixie.done .tbtn.dismiss { background: var(--nx); color: #241405; }
+.nx-row { display: flex; align-items: center; gap: .12em; font-size: calc(44px * var(--s)); }
+.nx {
+  position: relative; width: .78em; height: 1.32em; border-radius: .4em .4em .14em .14em;
+  background: radial-gradient(120% 70% at 50% 30%, rgba(255, 255, 255, .1), rgba(255, 255, 255, .02) 60%), #1a120c;
+  border: 1px solid rgba(255, 210, 160, .18);
+  box-shadow: inset 0 0 .2em rgba(0, 0, 0, .8);
+  display: grid; place-items: center; overflow: hidden;
+  font-family: "Bodoni MT", "Didot", Georgia, serif;
+}
+.nx span { grid-area: 1 / 1; line-height: 1; }
+.nx-ghost { color: rgba(255, 160, 80, .07); }
+.nx-d { color: color-mix(in srgb, var(--nx) 70%, #fff); text-shadow: 0 0 .06em color-mix(in srgb, var(--nx) 25%, #fff), 0 0 .18em var(--nx), 0 0 .45em var(--nx); }
+.nx-ghost { color: color-mix(in srgb, var(--nx) 9%, transparent) !important; }
+.nx-mesh {
+  position: absolute; inset: 0;
+  background-image: radial-gradient(circle, rgba(255, 220, 180, .09) 1px, transparent 1.4px);
+  background-size: .12em .12em;
+}
+.nx-colon { display: flex; flex-direction: column; gap: .2em; }
+.nx-colon i { width: .1em; height: .1em; border-radius: 50%; background: var(--nx); box-shadow: 0 0 .12em var(--nx); }
+
+/* ------------------------------------------------------------------ 5. Progress ring */
+.ring-svg { width: calc(132px * var(--s)); height: calc(132px * var(--s)); }
+.ring-track { fill: none; stroke: rgba(255, 255, 255, .08); stroke-width: 7; }
+.ring-prog { fill: none; stroke: var(--digit, var(--accent)); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .2s linear; filter: drop-shadow(0 0 3px var(--digit, var(--accent))); }
+.ring-text { fill: var(--digit, #fff); font-size: 22px; font-weight: 600; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.ring-text.long { font-size: 17px; }
+
+/* ------------------------------------------------------------------ 6. Analogue dial (kitchen egg timer) */
+.theme-dial .tface { flex-direction: column; gap: .2em; }
+.dial-svg { width: calc(128px * var(--s)); height: calc(128px * var(--s)); }
+.dial-face { fill: #f3f1ea; stroke: #cfcabd; stroke-width: 2; }
+.dial-wedge { fill: var(--digit, #e2483d); opacity: .9; }
+.dial-svg .t { stroke: #555; stroke-width: .8; }
+.dial-svg .t5 { stroke: #222; stroke-width: 1.8; }
+.dial-hand { stroke: #222; stroke-width: 2.4; stroke-linecap: round; }
+.dial-cap { fill: #222; }
+.dial-time { font-size: 1.1em; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--digit, #e9edf3); }
+
+/* ------------------------------------------------------------------ last 10 seconds */
+.last10 .gl-time { animation: throb 1s ease-in-out infinite; }
+.last10 .ring-prog, .last10 .gl-bar i { stroke: #ff6b5e; background: #ff6b5e; }
+@keyframes throb { 50% { opacity: .55; } }
+
+/* ------------------------------------------------------------------ finish animations */
+.done.anim-pulse { animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 14px 34px rgba(0, 0, 0, .55), 0 0 0 0 var(--accent); }
+  50% { transform: scale(1.035); box-shadow: 0 14px 34px rgba(0, 0, 0, .55), 0 0 0 .5em color-mix(in srgb, var(--accent) 35%, transparent), 0 0 1.6em var(--accent); }
+}
+
+.done.anim-shake { animation: shake 1.6s ease-in-out infinite; }
+@keyframes shake {
+  0%, 55%, 100% { transform: rotate(0); }
+  60% { transform: rotate(-4deg) translateX(-3px); }
+  65% { transform: rotate(4deg) translateX(3px); }
+  70% { transform: rotate(-3deg) translateX(-2px); }
+  75% { transform: rotate(3deg) translateX(2px); }
+  80% { transform: rotate(-1deg); }
+}
+
+.done.anim-rainbow { overflow: visible; border-color: transparent; }
+.done.anim-rainbow::before, .done.anim-rainbow::after {
+  content: ''; position: absolute; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(from var(--rb, 0deg), #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30);
+  animation: rbspin 2s linear infinite;
+  /* only the ring around the edge, so it never shows through a see-through card */
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.done.anim-rainbow::before { inset: -3px; padding: 3px; z-index: 2; }
+.done.anim-rainbow::after { inset: -12px; padding: 12px; z-index: -1; filter: blur(10px); opacity: .75; }
+@property --rb { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes rbspin { to { --rb: 360deg; } }
+
+.done.anim-ripples { overflow: visible; }
+.ripples { position: absolute !important; inset: 0; z-index: -1 !important; pointer-events: none; }
+.ripples i {
+  position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--accent);
+  border-radius: calc(18px * var(--s)); opacity: 0; animation: ripple 2.4s ease-out infinite;
+}
+.ripples i:nth-child(2) { animation-delay: .8s; }
+.ripples i:nth-child(3) { animation-delay: 1.6s; }
+@keyframes ripple { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.28, 1.6); } }
+
+.done.anim-wave { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }

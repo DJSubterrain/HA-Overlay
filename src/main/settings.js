@@ -34,6 +34,23 @@ const DEFAULTS = {
   shadowStrength: 'strong', // none | soft | strong
   openAtLogin: false,
   updatePolicy: 'notify', // auto | notify | manual | off
+
+  // Timers from Home Assistant: voice satellites' timer lists and timer helpers.
+  timers: {
+    enabled: true,
+    sources: [],           // entity ids to follow; empty = every timer list and timer helper
+    show: 'countdown',     // countdown (from start until dismissed) | finished (only when done)
+    theme: 'glass',        // flip | glass | led | nixie | ring | dial
+    digitColor: '',        // colour for the numbers, e.g. '#ff8800'; '' = the design's own
+    size: 'medium',        // small | medium | large
+    sound: 'beeps',        // a sound id, or 'none'
+    volume: 80,
+    repeat: true,          // repeat the sound until dismissed (up to 2 minutes)
+    clearInHa: true,       // Dismiss also removes a finished voice timer from Home Assistant
+    animation: 'pulse',    // none | pulse | fireworks | wave | ripples | shake | rainbow
+    animateWhen: 'always', // always | muted (only when no sound plays)
+    placement: { displayId: null, x: -1, y: -1 }, // -1/-1 = top-right corner
+  },
 };
 
 function file() {
@@ -62,6 +79,9 @@ function merge(base, extra) {
     chime: c.chime || 'default',
   }));
   for (const k of ['cameraEntity', 'chimeEntity', 'title', 'aspect']) delete out[k];
+  out.timers = { ...base.timers, ...(extra.timers || {}) };
+  out.timers.placement = { ...base.timers.placement, ...((extra.timers || {}).placement || {}) };
+  if (!Array.isArray(out.timers.sources)) out.timers.sources = [];
   return out;
 }
 

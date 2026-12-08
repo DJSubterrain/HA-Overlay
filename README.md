@@ -12,6 +12,11 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
 - Pick the monitor, then **drag a frame** to place and size it, or snap it to a corner; keeps the camera's shape
 - Countdown that pauses while your mouse is over it; start at login
 - **Chime on the computer**: three built-in sounds or your own mp3/ogg/wav, a volume slider, and a choice per camera (e.g. ding-dong for the doorbell, silent for motion)
+- **Timers from Home Assistant** in their own small window: timers you set by voice on any ESPHome voice assistant (ESP32 satellites, Voice Preview Edition, converted Echo Dots – via the Timer list entities in Home Assistant 2026.12+) and timer helpers started from a dashboard, the phone app or an automation
+  - show them counting down from the start, or only when they finish
+  - six designs: flip clock, glass, LED kitchen timer, nixie tubes, progress ring, egg-timer dial – with any number colour from a colour wheel
+  - pause, resume, +1 min and cancel (these act in Home Assistant too); drag a timer by its title to move it
+  - your own alert sound (or two new built-in ones), repeating until dismissed, and a finished animation to catch your eye: pulse, fireworks, liquid wave, ripples, shake or rainbow glow – always, or only when the sound is off
 - **Updates itself** from GitHub Releases (Windows installer and Linux AppImage; on macOS and the portable/.deb builds it tells you about new versions and opens the download page)
 - Six frame designs (none, minimal, accent, glow, gradient, bezel) and a drop shadow, all in your accent colour
 
