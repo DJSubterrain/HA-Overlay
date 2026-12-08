@@ -3,7 +3,7 @@
 A small tray app for **Windows, macOS and Linux** that pops up a live picture-in-picture of your video doorbell when someone presses it, with a grid of **quick controls** (lights, switches, scenes, locks…) you can also open from anywhere with a keyboard shortcut. It uses [Home Assistant](https://www.home-assistant.io/) for everything.
 
 - Stays out of the way until the doorbell rings, then appears on top of your windows **without stealing focus**
-- Live video through Home Assistant's WebRTC (falls back to a refreshing still if a camera doesn't support it)
+- Live video through Home Assistant's WebRTC (falls back to a refreshing still if a camera doesn't support it). Each camera can also be set to **pictures only**, and the "live view unavailable" message can be turned off
 - **Up to 4 cameras**, each with its own trigger (a doorbell press, or a motion sensor turning on); switch between them with ‹ › in the overlay
 - **Quick controls**: add lights, switches, fans, scenes, scripts, buttons, locks, covers, media players and sensors; choose 1–6 columns; drag to reorder; rename
   - lights show their colour and brightness; **scroll over a light to dim or brighten it**
@@ -54,7 +54,7 @@ The tray icon menu has **Show <camera>** for each camera, **Quick controls**, **
 
 - Battery doorbells (e.g. Nest) take a few seconds to wake and start streaming.
 - It shows over normal and borderless-windowed apps, not over exclusive-fullscreen games.
-- **Linux on Wayland:** desktops don't let apps register global shortcuts or position their own windows, so use the tray icon; an X11 session gets the full experience.
+- **Linux on Wayland:** the app runs through XWayland by default, so the overlay and timers can stay on top of other windows and place themselves where you put them; on most desktops the shortcut works too. If you'd rather run it as a native Wayland app, turn on **Run as a native Wayland app** (Settings → Appearance & general) and restart it – Wayland then doesn't let it stay on top, position itself or use a global shortcut, so use the tray icon and turn on the timers' **desktop notification**. Running it with `--ozone-platform=wayland` or `--ozone-platform=x11` overrides the setting.
 - Settings live in the app's data folder (`%APPDATA%\HA Overlay` on Windows, `~/Library/Application Support/HA Overlay` on macOS, `~/.config/HA Overlay` on Linux).
 - On Windows, the first run picks up the non-secret settings of the older *Doorbell Overlay* app if it finds them; you only need to enter your token again.
 

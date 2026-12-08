@@ -46,12 +46,12 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   renderCams();
   $('addCam').onclick = () => {
     if (S.cameras.length >= 4) return;
-    S.cameras.push({ camera: '', trigger: '', title: 'Camera ' + (S.cameras.length + 1), aspect: [16, 9] });
+    S.cameras.push({ camera: '', trigger: '', title: 'Camera ' + (S.cameras.length + 1), aspect: [16, 9], live: 'auto' });
     renderCams();
     markDirty();
   };
   bindField('showSeconds', (v) => parseInt(v, 10) || 60);
-  ['playChime', 'streamAudio', 'showControlsOnRing', 'lockAspect'].forEach((k) => bindCheck(k));
+  ['playChime', 'streamAudio', 'showControlsOnRing', 'lockAspect', 'cameraNotices'].forEach((k) => bindCheck(k));
   setupUpdates();
   $('openAtLogin').checked = !!info.openAtLogin;
   $('openAtLogin').addEventListener('change', markDirty);
@@ -60,8 +60,18 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   $('token').placeholder = S.hasToken ? 'Saved – leave blank to keep it' : 'Paste the token here';
   $('token').addEventListener('input', markDirty);
 
-  $('waylandNote').classList.toggle('hidden', !info.wayland);
-  $('waylandPlace').classList.toggle('hidden', !info.wayland);
+  // On Wayland the app normally runs through XWayland (see main.js), where shortcuts,
+  // placement and staying on top work on most desktops.
+  const nativeWayland = info.wayland && !info.xwayland;
+  $('waylandNote').classList.toggle('hidden', !nativeWayland);
+  $('waylandPlace').classList.toggle('hidden', !nativeWayland);
+  $('waylandRow').classList.toggle('hidden', !info.canXWayland);
+  $('waylandNative').checked = S.waylandMode === 'native';
+  $('waylandNative').addEventListener('change', (e) => {
+    S.waylandMode = e.target.checked ? 'native' : 'xwayland';
+    $('waylandRestart').classList.toggle('hidden', (S.waylandMode === 'native') === nativeWayland);
+    markDirty();
+  });
 
   renderColumns();
   renderChips();
@@ -200,7 +210,13 @@ function renderCams() {
         <input data-k="title" placeholder="Front Door" maxlength="40" value="${esc(c.title)}"></label>
       <div class="row"><span class="lbl">Chime<small>What plays when this camera pops up</small></span>
         <div class="inline"><select data-chime class="sound-sel">${camChimeOptions(c.chime || 'default')}</select>
-        <button class="mini play" data-play title="Play">${svgIcon(UI_ICONS.play)}</button></div></div>`;
+        <button class="mini play" data-play title="Play">${svgIcon(UI_ICONS.play)}</button></div></div>
+      <label class="row"><span class="lbl">Show<small>Use pictures for cameras without live view (WebRTC), or ones you keep from streaming</small></span>
+        <select data-live>
+          <option value="auto"${c.live !== 'pictures' ? ' selected' : ''}>Live video, or pictures if it can't</option>
+          <option value="pictures"${c.live === 'pictures' ? ' selected' : ''}>Pictures only, every 3 seconds</option>
+        </select></label>`;
+    card.querySelector('[data-live]').addEventListener('change', (e) => { c.live = e.target.value; markDirty(); });
     card.querySelector('[data-chime]').addEventListener('change', (e) => { c.chime = e.target.value; markDirty(); });
     card.querySelector('[data-play]').addEventListener('click', () => {
       const v = c.chime || 'default';
@@ -693,6 +709,8 @@ function setupTimers() {
   $('tRepeat').onchange = () => { T.repeat = $('tRepeat').checked; markDirty(); };
   $('tClear').checked = T.clearInHa !== false;
   $('tClear').onchange = () => { T.clearInHa = $('tClear').checked; markDirty(); };
+  $('tNotify').checked = !!T.notify;
+  $('tNotify').onchange = () => { T.notify = $('tNotify').checked; markDirty(); };
 
   $('tCorner').onclick = () => { T.placement = { displayId: null, x: -1, y: -1 }; renderTimerPos(); markDirty(); };
   renderTimerPos();

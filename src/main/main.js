@@ -1,6 +1,7 @@
 'use strict';
 const {
   app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, nativeTheme, dialog,
+  Notification,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -22,6 +23,20 @@ const SHADOW = 30;       // transparent padding around the card for its shadow
 const FRAMES = { none: 0, minimal: 1, accent: 2, glow: 2, gradient: 3, bezel: 8 };
 const frameWidth = (s) => FRAMES[s.frameStyle] ?? 1;
 const TILE_H = 76, TILE_GAP = 8, GRID_PAD = 10, CTRL_HEAD = 46;
+
+// Wayland doesn't let apps keep a window above others or choose where it goes, so on Linux
+// the app runs through XWayland by default, where both work. --ozone-platform on the
+// command line, or "Run as a native Wayland app" in Settings, overrides this.
+const waylandSession = isLinux && !!process.env.WAYLAND_DISPLAY;
+let viaXWayland = false;
+if (waylandSession && process.env.DISPLAY && !process.argv.some((a) => a.startsWith('--ozone-platform'))) {
+  let mode = 'xwayland';
+  try { mode = store.load().waylandMode || 'xwayland'; } catch { /* defaults */ }
+  if (mode !== 'native') {
+    app.commandLine.appendSwitch('ozone-platform', 'x11');
+    viaXWayland = true;
+  }
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -252,6 +267,8 @@ function showOverlay(mode, s, { showCamera, showControls, camIndex = 0 }) {
     camCount: liveCams(s).length,
     camPos: liveCams(s).indexOf(camIndex) + 1,
     audio: !!s.streamAudio,
+    live: camOf(s, camIndex).live === 'pictures' ? 'pictures' : 'auto',
+    notices: s.cameraNotices !== false,
     chime: mode === 'ring' ? sounds.forCamera(s, camOf(s, camIndex)) : null,
     chimeVolume: Math.max(0, Math.min(100, s.chimeVolume ?? 80)) / 100,
     seconds: ov.remaining,
@@ -541,7 +558,26 @@ timers.on('update', () => { if (!tw.preview) renderTimers(); });
 timers.on('finished', (item) => {
   if (tw.preview) return;
   alertTimer(item.key, settings.timers, settings);
+  if (settings.timers.notify) notifyTimer(item);
 });
+
+/** A desktop notification for a finished timer; clicking it brings the timers to the front. */
+function notifyTimer(item) {
+  if (!Notification.isSupported()) return;
+  const name = item.name ? String(item.name) : '';
+  const n = new Notification({
+    title: name ? `${name} – timer finished` : 'Timer finished',
+    body: item.device ? `On ${item.device}` : 'Click to show it',
+    silent: true, // the timer window plays its own sound
+  });
+  n.on('click', () => {
+    if (!timerWin) return;
+    timerWin.showInactive();
+    timerWin.setAlwaysOnTop(true, 'screen-saver');
+    timerWin.moveTop();
+  });
+  n.show();
+}
 
 function alertTimer(key, t, s) {
   tw.alerting.add(key);
@@ -703,7 +739,9 @@ ipcMain.handle('settings:get', () => ({
   version: app.getVersion(),
   openAtLogin: getOpenAtLogin(),
   hotkeyRegistered: !!registeredHotkey,
-  wayland: isLinux && !!process.env.WAYLAND_DISPLAY,
+  wayland: waylandSession,
+  xwayland: viaXWayland,
+  canXWayland: waylandSession && !!process.env.DISPLAY,
   update: updater.state,
   updateMode: updater.mode,
   installsInApp: updater.installsInApp,
@@ -742,6 +780,7 @@ function cleanSettings(incoming) {
     title: String(c.title || 'Camera').slice(0, 40),
     aspect: Array.isArray(c.aspect) && c.aspect[0] > 0 && c.aspect[1] > 0 ? [c.aspect[0], c.aspect[1]] : [3, 4],
     chime: typeof c.chime === 'string' ? c.chime : 'default',
+    live: c.live === 'pictures' ? 'pictures' : 'auto',
   }));
   if (!s.cameras.length) s.cameras = JSON.parse(JSON.stringify(store.DEFAULTS.cameras));
   s.customSounds = (s.customSounds || []).slice(0, 12)
@@ -758,6 +797,8 @@ function cleanSettings(incoming) {
   if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = store.DEFAULTS.accent;
   if (!(s.frameStyle in FRAMES)) s.frameStyle = store.DEFAULTS.frameStyle;
   if (!['none', 'soft', 'strong'].includes(s.shadowStrength)) s.shadowStrength = store.DEFAULTS.shadowStrength;
+  s.cameraNotices = s.cameraNotices !== false;
+  s.waylandMode = s.waylandMode === 'native' ? 'native' : 'xwayland';
   if (!['auto', 'notify', 'manual', 'off'].includes(s.updatePolicy)) s.updatePolicy = store.DEFAULTS.updatePolicy;
   const td = store.DEFAULTS.timers;
   const t = s.timers;
@@ -775,6 +816,7 @@ function cleanSettings(incoming) {
   t.volume = Number.isFinite(tv) ? Math.max(0, Math.min(100, tv)) : 80;
   t.repeat = t.repeat !== false;
   t.clearInHa = t.clearInHa !== false;
+  t.notify = !!t.notify;
   t.placement = { ...td.placement, ...(t.placement || {}) };
   delete s.autoUpdate;
   s.tokenEnc = settings.tokenEnc;

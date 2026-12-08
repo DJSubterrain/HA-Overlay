@@ -81,6 +81,7 @@
       <div class="row hidden" id="chimeMsgRow"><span class="lbl"></span><div id="chimeMsg" class="note"></div></div>
       <label class="row switch-row"><span class="lbl">Start with the camera's sound on</span><input id="streamAudio" type="checkbox" class="switch"></label>
       <label class="row switch-row"><span class="lbl">Show quick controls under the camera<small>Handy for turning on the porch light</small></span><input id="showControlsOnRing" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Explain when live view isn't available<small>Turn off to just show the latest picture without a message</small></span><input id="cameraNotices" type="checkbox" class="switch"></label>
     </div>
     <datalist id="eventList"></datalist>
     <datalist id="cameraList"></datalist>
@@ -126,7 +127,7 @@
           <option value="camera">Camera only</option>
         </select>
       </label>
-      <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're on Wayland, where most desktops don't let apps use global shortcuts. Use the tray icon, or log in with an X11 session.</div></div>
+      <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're running as a native Wayland app, where most desktops don't let apps use global shortcuts. Use the tray icon, or turn off "Run as a native Wayland app" under Appearance &amp; general.</div></div>
     </div>
   </section>
 
@@ -212,6 +213,7 @@
         <div class="inline"><input id="tVolume" type="range" min="0" max="100" class="vol"><span id="tVolVal" class="note"></span></div>
       </div>
       <label class="row switch-row"><span class="lbl">Repeat until dismissed<small>For up to two minutes</small></span><input id="tRepeat" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Also show a desktop notification<small>Handy if other windows can cover the timer</small></span><input id="tNotify" type="checkbox" class="switch"></label>
       <label class="row switch-row"><span class="lbl">Dismiss also stops it on the voice assistant<small>Stops the ringing (on devices with a Stop ringing button) and clears the finished timer in Home Assistant. Stopping it on the device dismisses it here too.</small></span><input id="tClear" type="checkbox" class="switch"></label>
       <div class="row">
         <span class="lbl">Finished animation<small>To catch your eye</small></span>
@@ -234,6 +236,8 @@
     <p class="lead">Use <b>Preview</b> (bottom right) to see your changes on screen.</p>
     <div class="cardbox">
       <label class="row switch-row"><span class="lbl">Start when I log in</span><input id="openAtLogin" type="checkbox" class="switch"></label>
+      <label id="waylandRow" class="row switch-row hidden"><span class="lbl">Run as a native Wayland app<small>Off: runs through XWayland, so the overlay and timers can stay on top of other windows, and shortcuts and placement work on most desktops. Takes effect when the app restarts.</small></span><input id="waylandNative" type="checkbox" class="switch"></label>
+      <div id="waylandRestart" class="row hidden"><span class="lbl"></span><div class="note warn">Save, then quit and reopen the app from its tray icon for this to take effect.</div></div>
       <div class="row">
         <span class="lbl">Accent colour</span>
         <div class="inline" id="swatches"></div>

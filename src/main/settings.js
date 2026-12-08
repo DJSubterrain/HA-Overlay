@@ -9,7 +9,9 @@ const DEFAULTS = {
   tokenPlain: '',
   // Up to 4 cameras. trigger (optional): the entity that pops this camera up,
   // e.g. a doorbell press event or a motion binary_sensor.
-  cameras: [{ camera: '', trigger: '', title: 'Front Door', aspect: [3, 4], chime: 'default' }],
+  // live: 'auto' tries live video and falls back to pictures; 'pictures' only shows pictures,
+  // refreshed every few seconds (for cameras without WebRTC, or ones kept from streaming).
+  cameras: [{ camera: '', trigger: '', title: 'Front Door', aspect: [3, 4], chime: 'default', live: 'auto' }],
 
   // Camera area: offset inside the display's work area. x/y of -1 = bottom-right corner.
   placement: { displayId: null, x: -1, y: -1, width: 360, height: 480 },
@@ -22,6 +24,7 @@ const DEFAULTS = {
   customSounds: [],         // [{ id, name, file }] copied into userData/sounds
   streamAudio: false,
   showControlsOnRing: true,
+  cameraNotices: true,   // say so on the camera when live view isn't available
 
   controls: [],          // [{ entity_id, name, icon }]
   controlsColumns: 4,
@@ -34,6 +37,9 @@ const DEFAULTS = {
   shadowStrength: 'strong', // none | soft | strong
   openAtLogin: false,
   updatePolicy: 'notify', // auto | notify | manual | off
+  // Linux on Wayland: 'xwayland' runs the app through XWayland so it can stay on top of other
+  // windows and place itself; 'native' runs as a Wayland app. Takes effect after a restart.
+  waylandMode: 'xwayland',
 
   // Timers from Home Assistant: voice satellites' timer lists and timer helpers.
   timers: {
@@ -47,6 +53,7 @@ const DEFAULTS = {
     volume: 80,
     repeat: true,          // repeat the sound until dismissed (up to 2 minutes)
     clearInHa: true,       // Dismiss also removes a finished voice timer from Home Assistant
+    notify: false,         // also show a desktop notification when a timer finishes
     animation: 'pulse',    // none | pulse | fireworks | wave | ripples | shake | rainbow
     animateWhen: 'always', // always | muted (only when no sound plays)
     placement: { displayId: null, x: -1, y: -1 }, // -1/-1 = top-right corner
@@ -77,6 +84,7 @@ function merge(base, extra) {
     title: c.title || 'Camera',
     aspect: Array.isArray(c.aspect) && c.aspect.length === 2 && c.aspect[0] > 0 ? c.aspect : [3, 4],
     chime: c.chime || 'default',
+    live: c.live === 'pictures' ? 'pictures' : 'auto',
   }));
   for (const k of ['cameraEntity', 'chimeEntity', 'title', 'aspect']) delete out[k];
   out.timers = { ...base.timers, ...(extra.timers || {}) };

@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const card = $('card'), cam = $('cam'), video = $('video'), snap = $('snap'), spinner = $('spinner');
 const statusEl = $('status'), grid = $('grid'), ctrlHead = $('ctrlHead');
 
-let gen = -1, pc = null, snapTimer = null, watchdog = null, total = 60, gotVideo = false, showingCamera = false;
+let gen = -1, pc = null, snapTimer = null, watchdog = null, total = 60, gotVideo = false, showingCamera = false, notices = true;
 let tiles = new Map();
 let controlsData = [];
 
@@ -89,8 +89,16 @@ function startCamera(m) {
   video.muted = !m.audio;
   updateSound();
   video.style.visibility = 'hidden';
+  notices = m.notices !== false;
+  if (m.live === 'pictures') {
+    // Pictures only: no live stream to wait for, and nothing to explain.
+    spinner.classList.remove('hidden');
+    setStatus('');
+    showPictures(null);
+    return;
+  }
   spinner.classList.remove('hidden');
-  setStatus('Connecting to the doorbell…');
+  setStatus(notices ? 'Connecting to the camera…' : '');
   watchdog = setTimeout(() => { if (!gotVideo) fallback('the live stream did not start'); }, 20000);
   connect(gen);
 }
@@ -197,16 +205,33 @@ setInterval(checkVideo, 250);
 
 function fallback(reason) {
   if (gotVideo || gen < 0) return;
+  // Home Assistant's own wording for cameras that only offer HLS is hard to read.
+  if (/does not support webrtc/i.test(reason || '')) reason = "this camera doesn't offer live video to apps";
   spinner.classList.add('hidden');
-  setStatus('Live view unavailable (' + reason + ') – showing the latest picture');
+  showPictures(reason);
+}
+
+/** Show the camera's latest picture, refreshed every 3 seconds. reason: why live view isn't used. */
+function showPictures(reason) {
+  if (gotVideo || gen < 0) return;
+  clearTimeout(watchdog);
+  setStatus(reason && notices ? 'Live view unavailable (' + reason + ') – showing the latest picture' : '');
   if (snapTimer) return;
   const myGen = gen;
   const grab = async () => {
     try {
       const url = await api.invoke('camera:snapshot');
-      if (myGen === gen && !gotVideo) { snap.src = url; snap.style.display = 'block'; }
+      if (myGen === gen && !gotVideo) {
+        snap.src = url;
+        snap.style.display = 'block';
+        spinner.classList.add('hidden');
+      }
     } catch (e) {
-      if (myGen === gen && !gotVideo) setStatus('No picture: ' + cleanErr(e));
+      // With no picture at all there is nothing else to show, so say why even with notices off.
+      if (myGen === gen && !gotVideo && snap.style.display !== 'block') {
+        spinner.classList.add('hidden');
+        setStatus('No picture: ' + cleanErr(e));
+      }
     }
   };
   grab();
