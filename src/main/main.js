@@ -8,7 +8,7 @@ const fs = require('fs');
 const store = require('./settings');
 const { HaClient } = require('./ha');
 const controls = require('./controls');
-const { Updater } = require('./updater');
+const { Updater, EVERY_HOURS } = require('./updater');
 const sounds = require('./sounds');
 const { TimerWatcher } = require('./timers');
 
@@ -45,7 +45,7 @@ const updater = new Updater();
 const timers = new TimerWatcher();
 let timerWin = null;
 // What the timer window shows: real timers, or a preview from Settings (unsaved settings).
-const tw = { visible: false, preview: null, alerting: new Set(), lastSize: null };
+const tw = { visible: false, preview: null, alerting: new Set(), lastSize: null, drag: null };
 
 // overlay state
 const ov = {
@@ -470,14 +470,6 @@ function createTimerWin() {
   if (isMac) timerWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   timerWin.loadFile(path.join(RENDERER, 'timer.html'));
   timerWin.webContents.on('did-finish-load', () => renderTimers());
-  // Dragging the timers somewhere remembers the spot.
-  timerWin.on('moved', () => {
-    if (tw.preview || !timerWin) return;
-    const b = timerWin.getBounds();
-    const d = screen.getDisplayMatching(b);
-    settings.timers.placement = { displayId: d.id, x: b.x - d.workArea.x, y: b.y - d.workArea.y };
-    store.save(settings);
-  });
   timerWin.on('closed', () => { timerWin = null; });
 }
 
@@ -531,17 +523,30 @@ function renderTimers() {
   }
 }
 
-function placeTimerWin(size) {
-  if (!timerWin) return;
-  const t = settings.timers;
+const TIMER_SCALE = { small: 0.8, medium: 1, large: 1.3 }; // matches timer.js
+
+/** Where the top-left of the timer cards goes: { x, y, display } for a card of width w. */
+function timerCardSpot(t, w) {
   const p = t.placement || {};
   const d = screen.getAllDisplays().find((x) => x.id === p.displayId) || screen.getPrimaryDisplay();
   const wa = d.workArea;
-  const w = Math.max(120, Math.min(Math.round(size.w), wa.width));
-  const h = Math.max(80, Math.min(Math.round(size.h), wa.height));
-  // Default spot: top-right corner. A spot the timers were dragged to keeps its top-left.
-  let x = p.x < 0 ? wa.x + wa.width - w - MARGIN + TIMER_PAD : wa.x + p.x;
-  let y = p.y < 0 ? wa.y + MARGIN - TIMER_PAD : wa.y + p.y;
+  // Default spot: top-right corner. Otherwise the top-left of the cards; settings from before
+  // 2.5.5 (no "card" flag) kept the top-left of the window, which has see-through room around it.
+  const off = p.card ? 0 : TIMER_PAD;
+  const x = p.x < 0 ? wa.x + wa.width - w - MARGIN : wa.x + p.x + off;
+  const y = p.y < 0 ? wa.y + MARGIN : wa.y + p.y + off;
+  return { x, y, wa, display: d };
+}
+
+function placeTimerWin(size) {
+  if (!timerWin || tw.drag) return;
+  const wa0 = timerCardSpot(settings.timers, 0).wa;
+  const w = Math.max(120, Math.min(Math.round(size.w), wa0.width));
+  const h = Math.max(80, Math.min(Math.round(size.h), wa0.height));
+  const spot = timerCardSpot(settings.timers, w - 2 * TIMER_PAD);
+  const wa = spot.wa;
+  let x = spot.x - TIMER_PAD;
+  let y = spot.y - TIMER_PAD;
   x = Math.max(wa.x - TIMER_PAD, Math.min(x, wa.x + wa.width - w + TIMER_PAD));
   y = Math.max(wa.y - TIMER_PAD, Math.min(y, wa.y + wa.height - h + TIMER_PAD));
   timerWin.setBounds({ x, y, width: w, height: h });
@@ -594,6 +599,47 @@ ipcMain.on('timer:size', (_e, size) => {
   if (tw.visible) placeTimerWin(size);
 });
 ipcMain.on('timer:interactive', (_e, v) => setTimerClickThrough(!v));
+
+// Dragging a timer card moves the window with the pointer, then remembers the spot.
+// (Done here rather than with a CSS drag region, which doesn't mix well with click-through.)
+ipcMain.on('timer:dragStart', () => {
+  if (!timerWin) return;
+  const b = timerWin.getBounds();
+  const c = screen.getCursorScreenPoint();
+  tw.drag = { cx: c.x, cy: c.y, x: b.x, y: b.y };
+});
+ipcMain.on('timer:drag', () => {
+  const d = tw.drag;
+  if (!d || !timerWin) return;
+  const c = screen.getCursorScreenPoint();
+  timerWin.setPosition(Math.round(d.x + c.x - d.cx), Math.round(d.y + c.y - d.cy));
+});
+ipcMain.on('timer:dragEnd', (_e, info) => {
+  if (!tw.drag) return;
+  tw.drag = null;
+  if (!timerWin || !(info && info.moved)) return; // just a click
+  const b = timerWin.getBounds();
+  const card = { x: b.x + TIMER_PAD, y: b.y + TIMER_PAD, width: Math.max(1, b.width - 2 * TIMER_PAD), height: Math.max(1, b.height - 2 * TIMER_PAD) };
+  saveTimerPlacement(timerPlacementFrom(card));
+  if (tw.lastSize) placeTimerWin(tw.lastSize); // keeps it on screen
+});
+
+/** A timer placement from the cards' rectangle on screen. */
+function timerPlacementFrom(card) {
+  const d = screen.getDisplayMatching(card);
+  const wa = d.workArea;
+  const atRight = Math.abs(wa.x + wa.width - (card.x + card.width) - MARGIN) <= 2;
+  const atTop = Math.abs(card.y - wa.y - MARGIN) <= 2;
+  if (atRight && atTop) return { displayId: d.id, x: -1, y: -1 };
+  return { displayId: d.id, x: Math.max(0, Math.round(card.x - wa.x)), y: Math.max(0, Math.round(card.y - wa.y)), card: true };
+}
+
+/** Save a dragged position straight away, and keep an open Settings window in step. */
+function saveTimerPlacement(p) {
+  settings.timers.placement = p;
+  store.save(settings);
+  send(settingsWin, 'settings:timerPlacement', p);
+}
 ipcMain.on('timer:action', async (_e, { key, op }) => {
   if (tw.preview) {
     // Preview: buttons only affect the pretend timer.
@@ -798,6 +844,9 @@ function cleanSettings(incoming) {
   delete s.xwaylandFailed;
   if (!['tray', 'notify', 'settings'].includes(s.startMode)) s.startMode = 'tray';
   if (!['auto', 'notify', 'manual', 'off'].includes(s.updatePolicy)) s.updatePolicy = store.DEFAULTS.updatePolicy;
+  s.updateEvery = Number(s.updateEvery);
+  if (!EVERY_HOURS.includes(s.updateEvery)) s.updateEvery = store.DEFAULTS.updateEvery;
+  s.lastUpdateCheck = settings.lastUpdateCheck || 0; // kept by the updater, not by the Settings window
   const td = store.DEFAULTS.timers;
   const t = s.timers;
   const pick = (v, ok, d) => (ok.includes(v) ? v : d);
@@ -816,6 +865,7 @@ function cleanSettings(incoming) {
   t.clearInHa = t.clearInHa !== false;
   t.notify = !!t.notify;
   t.placement = { ...td.placement, ...(t.placement || {}) };
+  if (t.placement.card) t.placement.card = true; else delete t.placement.card;
   delete s.autoUpdate;
   s.tokenEnc = settings.tokenEnc;
   s.tokenPlain = settings.tokenPlain;
@@ -834,7 +884,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   setOpenAtLogin(!!openAtLogin);
 
   const hotkeyOk = registerHotkey(settings.hotkey);
-  updater.setPolicy(settings.updatePolicy);
+  updater.setPolicy(settings.updatePolicy, settings.updateEvery);
   timers.configure(settings.timers);
   if (reconnect) startHa();
   else if (ha) ha.setWatch(watchList()).then(() => timers.refreshAll());
@@ -880,16 +930,34 @@ ipcMain.on('app:openExternal', (_e, url) => {
 });
 
 ipcMain.handle('settings:position', (_e, incoming) => openPosition(cleanSettings(incoming)));
+ipcMain.handle('settings:timerPosition', (_e, incoming) => openPosition(cleanSettings(incoming), 'timers'));
 
 // ---------------------------------------------------------------------------- position frame
 
 let positionResolve = null;
 
-function openPosition(s) {
+/** The frame for placing the timers: one timer card at its current spot. */
+function timerFrameRect(s) {
+  const sc = TIMER_SCALE[s.timers.size] || 1;
+  // Big enough for the frame's buttons; the timers start at its top-left.
+  const width = Math.max(300, Math.round(270 * sc));
+  const height = Math.max(220, Math.round(150 * sc));
+  const spot = timerCardSpot(s.timers, width);
+  const wa = spot.wa;
+  return {
+    x: Math.max(wa.x, Math.min(spot.x, wa.x + wa.width - width)),
+    y: Math.max(wa.y, Math.min(spot.y, wa.y + wa.height - height)),
+    width,
+    height,
+  };
+}
+
+function openPosition(s, kind = 'camera') {
   return new Promise((resolve) => {
     if (positionWin) positionWin.close();
     hideOverlay();
-    const r = cameraRect(s, liveCams(s)[0] ?? 0);
+    const forTimers = kind === 'timers';
+    const r = forTimers ? timerFrameRect(s) : cameraRect(s, liveCams(s)[0] ?? 0);
     positionWin = new BrowserWindow({
       ...r,
       frame: false,
@@ -902,19 +970,22 @@ function openPosition(s) {
       skipTaskbar: true,
       alwaysOnTop: true,
       hasShadow: false,
-      minWidth: 220,
-      minHeight: 160,
+      minWidth: forTimers ? r.width : 220,
+      minHeight: forTimers ? r.height : 160,
       webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true },
     });
+    if (forTimers) positionWin.setResizable(false); // the timers' size comes from Size, not the frame
     const asp = aspectOf(s, liveCams(s)[0] ?? 0);
-    if (s.lockAspect && asp[0] > 0) positionWin.setAspectRatio(asp[0] / asp[1]);
+    if (!forTimers && s.lockAspect && asp[0] > 0) positionWin.setAspectRatio(asp[0] / asp[1]);
     positionWin.setAlwaysOnTop(true, 'screen-saver');
     positionWin.loadFile(path.join(RENDERER, 'position.html'));
     positionResolve = (bounds) => {
       positionResolve = null;
-      resolve(bounds ? placementFrom(bounds, s) : null);
+      if (!bounds) resolve(null);
+      else resolve(forTimers ? timerPlacementFrom(bounds) : placementFrom(bounds, s));
     };
     positionWin._settings = s;
+    positionWin._kind = kind;
     const report = () => send(positionWin, 'position:info', positionInfo());
     positionWin.on('move', report);
     positionWin.on('resize', report);
@@ -932,11 +1003,22 @@ function positionInfo() {
   const d = screen.getDisplayMatching(b);
   const all = screen.getAllDisplays();
   const s = positionWin._settings;
+  const display = all.findIndex((x) => x.id === d.id) + 1;
+  const primary = d.id === screen.getPrimaryDisplay().id;
+  if (positionWin._kind === 'timers') {
+    return {
+      title: 'Timers',
+      sizeText: `Display ${display}${primary ? ' (main)' : ''}`,
+      hint: 'Drag to move · timers start at the top-left',
+      locked: false,
+      controlsNote: 'More timers stack downwards',
+      accent: s.accent,
+    };
+  }
   return {
-    width: b.width,
-    height: b.height,
-    display: all.findIndex((x) => x.id === d.id) + 1,
-    primary: d.id === screen.getPrimaryDisplay().id,
+    title: 'Doorbell camera',
+    sizeText: `${b.width} × ${b.height} · Display ${display}${primary ? ' (main)' : ''}`,
+    hint: 'Drag to move · drag the edges to resize',
     locked: !!s.lockAspect,
     controlsNote: s.controls.length ? 'Quick controls appear below this area' : '',
     accent: s.accent,
@@ -1181,7 +1263,9 @@ app.whenReady().then(() => {
   updater.on('state', (st) => { send(settingsWin, 'update:state', st); buildTrayMenu(); });
   updater.on('openSettings', () => openSettings('about'));
   updater.isBusy = () => ov.visible || tw.visible || !!positionWin;
-  updater.setPolicy(settings.updatePolicy);
+  updater.lastCheck = () => settings.lastUpdateCheck;
+  updater.onChecked = (ts) => { settings.lastUpdateCheck = ts; store.save(settings); };
+  updater.setPolicy(settings.updatePolicy, settings.updateEvery);
   tidyLoginItems();
   tidyLinuxAutostart();
   startUpWindow();

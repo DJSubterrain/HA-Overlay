@@ -5,7 +5,9 @@ const $ = (id) => document.getElementById(id);
 api.on('position:info', (i) => {
   if (!i) return;
   document.documentElement.style.setProperty('--accent', i.accent || '#4fc3f7');
-  $('size').textContent = `${i.width} × ${i.height} · Display ${i.display}${i.primary ? ' (main)' : ''}`;
+  $('title').textContent = i.title;
+  $('hint').textContent = i.hint;
+  $('size').textContent = i.sizeText;
   $('lock').textContent = i.locked ? ' (shape locked)' : '';
   $('note').textContent = i.controlsNote || '';
 });

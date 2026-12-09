@@ -318,6 +318,7 @@ setInterval(tick, 200);
 // Clicks pass through the see-through margin to whatever is behind; the cards take them.
 let interactive = false;
 document.addEventListener('mousemove', (e) => {
+  if (drag) return; // the window follows the pointer while dragging
   const over = !!(document.elementFromPoint(e.clientX, e.clientY) || { closest: () => null }).closest('.tcard');
   if (over !== interactive) {
     interactive = over;
@@ -325,8 +326,39 @@ document.addEventListener('mousemove', (e) => {
   }
 });
 document.addEventListener('mouseleave', () => {
+  if (drag) return;
   if (interactive) { interactive = false; api.send('timer:interactive', false); }
 });
+
+// Drag a card (anywhere but its buttons) to move the timers. Main moves the window with the
+// pointer and remembers where it ends up. A small wobble still counts as a click.
+let drag = null;
+document.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const card = e.target.closest('.tcard');
+  if (!card || e.target.closest('button, a, input, select')) return;
+  drag = { x: e.screenX, y: e.screenY, moved: false, card };
+  card.setPointerCapture(e.pointerId);
+  api.send('timer:dragStart'); // main notes where the pointer and window are now
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (!drag.moved) {
+    if (Math.hypot(e.screenX - drag.x, e.screenY - drag.y) < 4) return;
+    drag.moved = true;
+    document.body.classList.add('dragging');
+  }
+  api.send('timer:drag');
+});
+function endDrag() {
+  if (!drag) return;
+  api.send('timer:dragEnd', { moved: drag.moved });
+  drag = null;
+  document.body.classList.remove('dragging');
+}
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+document.addEventListener('lostpointercapture', endDrag, true);
 
 // ---------------------------------------------------------------------------- alert sound
 

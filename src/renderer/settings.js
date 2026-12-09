@@ -92,6 +92,8 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
 
   api.on('settings:status', setStatus);
   api.on('settings:goto', (id) => goTo(id));
+  // A timer dragged on screen is saved straight away; keep this window's copy in step.
+  api.on('settings:timerPlacement', (p) => { S.timers.placement = p; renderTimerPos(); });
   setupScrollSpy();
   if (location.hash) goTo(location.hash.slice(1));
 
@@ -710,6 +712,13 @@ function setupTimers() {
   $('tNotify').onchange = () => { T.notify = $('tNotify').checked; markDirty(); };
 
   $('tCorner').onclick = () => { T.placement = { displayId: null, x: -1, y: -1 }; renderTimerPos(); markDirty(); };
+  $('tSetPos').onclick = async () => {
+    const p = await api.invoke('settings:timerPosition', S);
+    if (!p) return;
+    S.timers.placement = p;
+    renderTimerPos();
+    markDirty();
+  };
   renderTimerPos();
   $('tPreview').onclick = () => api.send('timers:preview', S);
   loadTimerSources();
@@ -824,7 +833,12 @@ function setupColourWheel() {
 
 function renderTimerPos() {
   const p = S.timers.placement || {};
-  $('tPosInfo').textContent = p.x < 0 ? 'In the top-right corner' : 'Where you last dragged it';
+  let where = 'Top-right corner';
+  if (p.x >= 0) {
+    const n = (info.displays || []).findIndex((d) => d.id === p.displayId);
+    where = `${p.x}, ${p.y} from the top-left` + (n >= 0 && info.displays.length > 1 ? ` of display ${n + 1}` : '');
+  }
+  $('tPosInfo').textContent = where;
 }
 
 function renderTimerThemes() {
@@ -920,6 +934,20 @@ function renderPolicy() {
     b.onclick = () => { S.updatePolicy = k; renderPolicy(); markDirty(); };
     box.appendChild(b);
   }
+  renderUpdateEvery();
+}
+
+function renderUpdateEvery() {
+  const sel = $('updEvery');
+  sel.value = String(S.updateEvery || 6);
+  if (!sel.value) sel.value = '6';
+  const off = S.updatePolicy === 'off';
+  sel.disabled = off;
+  $('updEveryNote').textContent = off
+    ? 'Off while you stay on this version'
+    : S.updatePolicy === 'auto' && info.updateMode === 'auto'
+      ? 'New versions download and install by themselves'
+      : 'A notification tells you when one is out';
 }
 
 function setupUpdates() {
@@ -930,6 +958,7 @@ function setupUpdates() {
     : (info.platform === 'darwin'
       ? 'Mac apps need a paid Apple signature to update themselves, so new versions are downloaded from GitHub'
       : 'This copy (portable, .deb or source) is updated by downloading the new version from GitHub');
+  $('updEvery').onchange = () => { S.updateEvery = parseInt($('updEvery').value, 10); markDirty(); };
   $('updCheck').onclick = () => api.invoke('update:check');
   $('updInstall').onclick = () => api.send('update:install');
   api.on('update:state', renderUpdate);

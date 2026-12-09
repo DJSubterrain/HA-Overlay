@@ -40,6 +40,8 @@ const DEFAULTS = {
   // (a short "running in the tray" notification) or 'settings' (the Settings window).
   startMode: 'tray',
   updatePolicy: 'notify', // auto | notify | manual | off
+  updateEvery: 6,         // hours between update checks: 1, 3, 6, 12, 24 or 168 (a week)
+  lastUpdateCheck: 0,     // when the last check ran (ms), so a long period survives restarts
 
   // Timers from Home Assistant: voice satellites' timer lists and timer helpers.
   timers: {

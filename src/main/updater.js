@@ -4,6 +4,9 @@ const { EventEmitter } = require('events');
 
 const REPO = 'DJSubterrain/HA-Overlay';
 const RELEASES_URL = `https://github.com/${REPO}/releases/latest`;
+const HOUR = 60 * 60 * 1000;
+/** The check periods Settings offers, in hours. */
+const EVERY_HOURS = [1, 3, 6, 12, 24, 168];
 
 /**
  * Checks GitHub Releases for a newer version.
@@ -24,12 +27,17 @@ class Updater extends EventEmitter {
     this.timer = null;
     this.notifiedFor = null;
     this.policy = 'notify';        // auto | notify | manual | off
+    this.everyMs = 6 * HOUR;       // how often to check, from Settings
     this.isBusy = () => false;     // set by main: true while the overlay is showing
+    this.lastCheck = () => 0;      // set by main: when the last automatic check ran (saved between runs)
+    this.onChecked = () => {};     // set by main: remember when a check ran
   }
 
-  /** How updates are handled, from Settings. */
-  setPolicy(policy) {
+  /** How updates are handled, and how often to look (hours), from Settings. */
+  setPolicy(policy, everyHours) {
     this.policy = ['auto', 'notify', 'manual', 'off'].includes(policy) ? policy : 'notify';
+    const h = Number(everyHours);
+    this.everyMs = (EVERY_HOURS.includes(h) ? h : 6) * HOUR;
     this.schedule(this.policy !== 'off');
   }
 
@@ -69,17 +77,27 @@ class Updater extends EventEmitter {
     autoUpdater.on('error', (e) => this.set({ status: 'error', message: shortErr(e) }));
   }
 
-  /** Check now, then every 6 hours while enabled. */
+  /**
+   * Check whenever the chosen period has passed since the last check. The time of the last
+   * check is kept between runs, so a daily or weekly check doesn't happen every time the
+   * computer starts. Looks every 10 minutes, which also catches up after sleep.
+   */
   schedule(enabled) {
     clearInterval(this.timer);
+    clearTimeout(this.firstTimer);
     this.timer = null;
     if (!enabled) return;
-    setTimeout(() => this.check().catch(() => {}), 15000);
-    this.timer = setInterval(() => this.check().catch(() => {}), 6 * 60 * 60 * 1000);
+    const due = () => {
+      const last = Number(this.lastCheck()) || 0;
+      if (Date.now() - last >= this.everyMs || last > Date.now()) this.check().catch(() => {});
+    };
+    this.firstTimer = setTimeout(due, 15000);
+    this.timer = setInterval(due, 10 * 60 * 1000);
   }
 
   async check() {
     if (['checking', 'downloading', 'ready'].includes(this.state.status)) return this.state;
+    this.onChecked(Date.now());
     if (this.auto && this.policy !== 'manual') {
       try {
         await this.auto.checkForUpdates();
@@ -209,4 +227,4 @@ function shortErr(e) {
   return m.split('\n')[0].slice(0, 160);
 }
 
-module.exports = { Updater, newer };
+module.exports = { Updater, newer, EVERY_HOURS };
