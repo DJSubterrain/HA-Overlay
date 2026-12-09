@@ -36,6 +36,9 @@ const DEFAULTS = {
   frameStyle: 'glow',    // none | minimal | accent | glow | gradient | bezel
   shadowStrength: 'strong', // none | soft | strong
   openAtLogin: false,
+  // What the app shows when it starts: 'tray' (nothing; it waits in the tray), 'notify'
+  // (a short "running in the tray" notification) or 'settings' (the Settings window).
+  startMode: 'tray',
   updatePolicy: 'notify', // auto | notify | manual | off
 
   // Timers from Home Assistant: voice satellites' timer lists and timer helpers.

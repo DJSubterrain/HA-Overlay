@@ -796,6 +796,7 @@ function cleanSettings(incoming) {
   s.cameraNotices = s.cameraNotices !== false;
   delete s.waylandMode;
   delete s.xwaylandFailed;
+  if (!['tray', 'notify', 'settings'].includes(s.startMode)) s.startMode = 'tray';
   if (!['auto', 'notify', 'manual', 'off'].includes(s.updatePolicy)) s.updatePolicy = store.DEFAULTS.updatePolicy;
   const td = store.DEFAULTS.timers;
   const t = s.timers;
@@ -1012,8 +1013,23 @@ function linuxAutostartFile() {
   return path.join(app.getPath('home'), '.config', 'autostart', 'ha-overlay.desktop');
 }
 
+// Started by "Start when I log in" (rather than by the user) carries this argument, so a
+// second copy started at login never brings up Settings on the first one.
+const LOGIN_ARG = '--login';
+// The Windows Run-key value name. Earlier versions left entries under other names
+// (electron.app.HA Overlay before 2.4.0, then the app's ID), which started two copies.
+const WIN_LOGIN_NAME = 'HA Overlay';
+const WIN_LEGACY_LOGIN_NAMES = ['electron.app.HA Overlay', 'io.github.djsubterrain.haoverlay'];
+
+function winLaunchItems() {
+  try { return app.getLoginItemSettings({ args: [LOGIN_ARG] }).launchItems || []; } catch { return []; }
+}
+
 function getOpenAtLogin() {
   if (isLinux) return fs.existsSync(linuxAutostartFile());
+  if (process.platform === 'win32') {
+    return winLaunchItems().some((i) => i.name === WIN_LOGIN_NAME && i.enabled !== false);
+  }
   return app.getLoginItemSettings().openAtLogin;
 }
 
@@ -1024,13 +1040,61 @@ function setOpenAtLogin(on) {
     if (on) {
       const exec = process.env.APPIMAGE || process.execPath;
       fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=HA Overlay\nExec="${exec}"\nX-GNOME-Autostart-enabled=true\n`);
+      fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=HA Overlay\nExec="${exec}" ${LOGIN_ARG}\nX-GNOME-Autostart-enabled=true\n`);
     } else if (fs.existsSync(f)) {
       fs.unlinkSync(f);
     }
     return;
   }
+  if (process.platform === 'win32') {
+    app.setLoginItemSettings({ openAtLogin: on, name: WIN_LOGIN_NAME, path: process.execPath, args: [LOGIN_ARG] });
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true });
+}
+
+/** Windows: remove start-at-login entries older versions left behind, keeping the setting. */
+function tidyLoginItems() {
+  if (process.platform !== 'win32') return;
+  const items = winLaunchItems();
+  const legacy = items.filter((i) => WIN_LEGACY_LOGIN_NAMES.includes(i.name));
+  if (!legacy.length) return;
+  const wanted = legacy.some((i) => i.enabled !== false)
+    || items.some((i) => i.name === WIN_LOGIN_NAME && i.enabled !== false);
+  for (const i of legacy) {
+    try { app.setLoginItemSettings({ openAtLogin: false, name: i.name }); } catch { /* leave it */ }
+  }
+  if (wanted) setOpenAtLogin(true);
+}
+
+/** Linux: autostart files from before 2.5.4 have no --login argument. */
+function tidyLinuxAutostart() {
+  if (!isLinux) return;
+  const f = linuxAutostartFile();
+  try {
+    if (fs.existsSync(f) && !fs.readFileSync(f, 'utf8').includes(LOGIN_ARG)) setOpenAtLogin(true);
+  } catch { /* leave it */ }
+}
+
+const launchedAtLogin = process.argv.includes(LOGIN_ARG)
+  || (isMac && (() => { try { return app.getLoginItemSettings().wasOpenedAtLogin; } catch { return false; } })());
+
+/** What to show once the app is up: per "When it starts at login", or Settings when opened by hand. */
+function startUpWindow() {
+  if (!token()) { openSettings('connection'); return; }
+  // Opened from the Start menu or a shortcut: the user wants to see something.
+  if (!launchedAtLogin) { openSettings(); return; }
+  const mode = settings.startMode || 'tray';
+  if (mode === 'settings') openSettings();
+  else if (mode === 'notify' && Notification.isSupported()) {
+    const n = new Notification({
+      title: 'HA Overlay is running',
+      body: isMac ? 'It’s in the menu bar. Click here for Settings.' : 'It’s in the system tray. Click here for Settings.',
+      silent: true,
+    });
+    n.on('click', () => openSettings());
+    n.show();
+  }
 }
 
 // ---------------------------------------------------------------------------- tray
@@ -1094,7 +1158,11 @@ function createTray() {
 
 // ---------------------------------------------------------------------------- app lifecycle
 
-app.on('second-instance', () => openSettings());
+app.on('second-instance', (_e, argv) => {
+  // A second copy started at login (an old duplicate start-up entry, say) shows nothing.
+  if (Array.isArray(argv) && argv.includes(LOGIN_ARG)) return;
+  openSettings();
+});
 
 // Windows only shows notifications (like "update available") for an app with an ID.
 if (process.platform === 'win32') app.setAppUserModelId('io.github.djsubterrain.haoverlay');
@@ -1114,7 +1182,9 @@ app.whenReady().then(() => {
   updater.on('openSettings', () => openSettings('about'));
   updater.isBusy = () => ov.visible || tw.visible || !!positionWin;
   updater.setPolicy(settings.updatePolicy);
-  if (!token()) openSettings('connection');
+  tidyLoginItems();
+  tidyLinuxAutostart();
+  startUpWindow();
 
   // Tidy up after 2.5.0–2.5.1's XWayland option.
   if (settings.waylandMode || settings.xwaylandFailed) {

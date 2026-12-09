@@ -50,6 +50,8 @@ The app isn't code-signed, so the first launch needs one extra step:
 
 The tray icon menu has **Show <camera>** for each camera, **Quick controls**, **Settings…** and **Quit**. On Windows and Linux, clicking the tray icon toggles the overlay too.
 
+With **Start when I log in** on, **When it starts at login** chooses what you see: nothing (it waits in the tray), a short "running" notification, or the Settings window. Opening the app yourself always shows Settings.
+
 ## Notes
 
 - Battery doorbells (e.g. Nest) take a few seconds to wake and start streaming.

@@ -54,7 +54,14 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   ['playChime', 'streamAudio', 'showControlsOnRing', 'lockAspect', 'cameraNotices'].forEach((k) => bindCheck(k));
   setupUpdates();
   $('openAtLogin').checked = !!info.openAtLogin;
-  $('openAtLogin').addEventListener('change', markDirty);
+  $('openAtLogin').addEventListener('change', () => { $('startMode').disabled = !$('openAtLogin').checked; markDirty(); });
+  if (info.platform === 'darwin') {
+    $('startMode').options[0].textContent = 'Stay in the menu bar';
+    $('startMode').options[1].textContent = 'Stay in the menu bar and say it’s running';
+  }
+  $('startMode').value = S.startMode || 'tray';
+  $('startMode').disabled = !info.openAtLogin;
+  $('startMode').addEventListener('change', () => { S.startMode = $('startMode').value; markDirty(); });
   $('hotkeyContent').value = S.hotkeyContent || 'both';
   $('hotkeyContent').addEventListener('change', (e) => { S.hotkeyContent = e.target.value; markDirty(); });
   $('token').placeholder = S.hasToken ? 'Saved – leave blank to keep it' : 'Paste the token here';
