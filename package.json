@@ -70,9 +70,6 @@
       "createDesktopShortcut": false,
       "artifactName": "HA-Overlay-${version}-win-setup.${ext}"
     },
-    "zip": {
-      "artifactName": "HA-Overlay-${version}-win-x64.${ext}"
-    },
     "portable": {
       "artifactName": "HA-Overlay-${version}-win-portable.${ext}"
     },
