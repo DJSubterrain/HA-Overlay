@@ -38,6 +38,7 @@ if (!app.requestSingleInstanceLock()) {
 let settings = null;
 let tray = null;
 let overlayWin = null;
+let controlsWin = null; // quick controls in their own window (Settings › Quick controls)
 let settingsWin = null;
 let positionWin = null;
 let ha = null;
@@ -195,9 +196,138 @@ function describeControls(s) {
 }
 
 function pushControls() {
+  if (cw.visible) send(controlsWin, 'overlay:controls', describeControls(cw.s));
   if (!ov.visible || !ov.showControls) return;
   send(overlayWin, 'overlay:controls', describeControls(ov.s));
 }
+
+// ---------------------------------------------------------------------------- quick controls window
+
+const CAMERA_TITLE = 'HA Overlay – Camera';
+const CONTROLS_TITLE = 'HA Overlay – Quick controls';
+const separateControls = (s) => s.controlsWindow === 'separate';
+// The separate quick controls window: shown with a camera ring (closes with it) or on its own.
+const cw = { visible: false, s: null, withCamera: false, drag: null };
+
+function createControlsWin() {
+  controlsWin = new BrowserWindow({
+    title: CONTROLS_TITLE, // window rules (e.g. KDE's) can match this
+    width: 400,
+    height: 300,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    type: isMac ? 'panel' : undefined,
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true, backgroundThrottling: false },
+  });
+  controlsWin.setAlwaysOnTop(true, 'screen-saver');
+  if (isMac) controlsWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  controlsWin.on('page-title-updated', (e) => e.preventDefault());
+  controlsWin.loadFile(path.join(RENDERER, 'overlay.html'));
+  controlsWin.on('closed', () => { controlsWin = null; cw.visible = false; });
+}
+
+/** Where the separate controls card goes: where it was dragged, else beside the camera, else the camera's corner. */
+function controlsCardRect(s, cameraCard) {
+  const cam = cardRect(s, false, true); // width and height of a controls-only card at the camera's spot
+  const w = cam.width, h = cam.height;
+  const gap = 12;
+  const p = s.controlsPlacement || {};
+  let wa, x, y;
+  if (p.x >= 0 && p.y >= 0) {
+    const d = screen.getAllDisplays().find((dd) => dd.id === p.displayId) || displayFor(s);
+    wa = d.workArea;
+    x = wa.x + p.x;
+    y = wa.y + p.y;
+  } else if (cameraCard) {
+    wa = displayFor(s).workArea;
+    const edge = SHADOW + frameWidth(s);
+    // To the left of the camera, lined up with its bottom; above it if there's no room.
+    if (cameraCard.x - gap - w - edge >= wa.x) {
+      x = cameraCard.x - gap - 2 * edge - w;
+      y = cameraCard.y + cameraCard.height - h;
+    } else {
+      x = cameraCard.x;
+      y = cameraCard.y - gap - 2 * edge - h;
+    }
+  } else {
+    return cam;
+  }
+  const edge = SHADOW + frameWidth(s);
+  x = Math.max(wa.x + edge, Math.min(x, wa.x + wa.width - w - edge));
+  y = Math.max(wa.y + edge, Math.min(y, wa.y + wa.height - h - edge));
+  return { x, y, width: w, height: h };
+}
+
+function showControlsWin(mode, s, cameraCard) {
+  if (!controlsWin) createControlsWin();
+  const r = controlsCardRect(s, cameraCard);
+  controlsWin.setBounds(windowBounds(r, s));
+  Object.assign(cw, { visible: true, s, withCamera: !!cameraCard });
+  const show = () => {
+    send(controlsWin, 'overlay:show', {
+      gen: -1, restartCamera: false, mode, showCamera: false, showControls: true, camH: 0,
+      columns: Math.max(1, Math.min(8, s.controlsColumns || 4)),
+      controls: describeControls(s),
+      seconds: 0, accent: s.accent, pad: SHADOW,
+      frame: s.frameStyle || 'minimal', shadow: s.shadowStrength || 'strong',
+      hotkeyHint: mode === 'hotkey' ? prettyAccel(s.hotkey) : '',
+      platform: process.platform,
+      draggable: true,
+    });
+    controlsWin.showInactive();
+    controlsWin.setAlwaysOnTop(true, 'screen-saver');
+    controlsWin.moveTop();
+    if (!isLinux) controlsWin.setIgnoreMouseEvents(true, { forward: true });
+  };
+  if (controlsWin.webContents.isLoading()) controlsWin.webContents.once('did-finish-load', show);
+  else show();
+}
+
+function hideControlsWin() {
+  cw.visible = false;
+  cw.withCamera = false;
+  cw.drag = null;
+  if (!controlsWin) return;
+  send(controlsWin, 'overlay:hide');
+  controlsWin.hide();
+}
+
+const fromControls = (e) => !!controlsWin && e.sender === controlsWin.webContents;
+
+ipcMain.on('controls:dragStart', () => {
+  if (!controlsWin) return;
+  const b = controlsWin.getBounds();
+  const c = screen.getCursorScreenPoint();
+  cw.drag = { cx: c.x, cy: c.y, x: b.x, y: b.y };
+});
+ipcMain.on('controls:drag', () => {
+  const d = cw.drag;
+  if (!d || !controlsWin) return;
+  const c = screen.getCursorScreenPoint();
+  controlsWin.setPosition(Math.round(d.x + c.x - d.cx), Math.round(d.y + c.y - d.cy));
+});
+ipcMain.on('controls:dragEnd', (_e, info) => {
+  if (!cw.drag) return;
+  cw.drag = null;
+  if (!controlsWin || !(info && info.moved)) return;
+  const e = SHADOW + frameWidth(settings);
+  const b = controlsWin.getBounds();
+  const card = { x: b.x + e, y: b.y + e, width: Math.max(1, b.width - 2 * e), height: Math.max(1, b.height - 2 * e) };
+  const d = screen.getDisplayMatching(card);
+  settings.controlsPlacement = { displayId: d.id, x: Math.max(0, card.x - d.workArea.x), y: Math.max(0, card.y - d.workArea.y) };
+  store.save(settings);
+  if (settingsWin) send(settingsWin, 'settings:controlsPlacement', settings.controlsPlacement);
+});
 
 // ---------------------------------------------------------------------------- overlay window
 
@@ -231,15 +361,34 @@ function createOverlay() {
   });
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
   if (isMac) overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.on('page-title-updated', (e) => e.preventDefault()); // keep the title set here
   overlayWin.loadFile(path.join(RENDERER, 'overlay.html'));
   overlayWin.on('closed', () => { overlayWin = null; });
 }
 
-function showOverlay(mode, s, { showCamera, showControls, camIndex = 0 }) {
+function showOverlay(mode, s, { showCamera, showControls, camIndex = 0, _keepControls = false }) {
   if (!overlayWin) return;
   showControls = showControls && s.controls.length > 0;
   if (!showCamera && !showControls) showCamera = true;
   if (!camOf(s, camIndex).camera) camIndex = liveCams(s)[0] ?? 0;
+
+  // Quick controls in their own window: the camera keeps this one.
+  if (separateControls(s) && showControls) {
+    if (!showCamera) {
+      if (ov.visible) hideOverlay();
+      showControlsWin(mode, s, null);
+      return;
+    }
+    const camCard = cardRect(s, true, false, camIndex);
+    showOverlay(mode, s, { showCamera: true, showControls: false, camIndex, _keepControls: true });
+    showControlsWin(mode, s, camCard);
+    return;
+  }
+  if (cw.visible && !_keepControls) hideControlsWin();
+  // Window rules (KDE and others) can tell the two apart by title.
+  const title = showCamera ? CAMERA_TITLE : CONTROLS_TITLE;
+  if (overlayWin.getTitle() !== title) overlayWin.setTitle(title);
+
   const r = cardRect(s, showCamera, showControls, camIndex);
   overlayWin.setBounds(windowBounds(r, s));
 
@@ -296,7 +445,10 @@ function setClickThrough(on) {
   if (!overlayWin || isLinux) return;
   overlayWin.setIgnoreMouseEvents(on, { forward: true });
 }
-ipcMain.on('overlay:interactive', (_e, v) => setClickThrough(!v));
+ipcMain.on('overlay:interactive', (e, v) => {
+  if (fromControls(e)) { if (!isLinux) controlsWin.setIgnoreMouseEvents(!v, { forward: true }); return; }
+  setClickThrough(!v);
+});
 
 function tick() {
   if (!ov.hover) ov.remaining--;
@@ -313,6 +465,7 @@ function hideOverlay() {
   endSession();
   send(overlayWin, 'overlay:hide');
   if (overlayWin) overlayWin.hide();
+  if (cw.visible && cw.withCamera) hideControlsWin(); // they came with the camera, so they go with it
 }
 
 function ring(i = 0) {
@@ -331,8 +484,9 @@ ipcMain.on('overlay:switchCamera', (_e, delta) => {
 });
 
 function toggleFromHotkey() {
-  if (ov.visible) {
+  if (ov.visible || cw.visible) {
     hideOverlay();
+    hideControlsWin();
     return;
   }
   const c = settings.hotkeyContent || 'both';
@@ -408,8 +562,12 @@ ipcMain.handle('camera:snapshot', async () => {
   return ha.snapshot(currentCamera());
 });
 
-ipcMain.on('overlay:close', () => hideOverlay());
-ipcMain.on('overlay:hover', (_e, v) => {
+ipcMain.on('overlay:close', (e) => {
+  if (fromControls(e)) hideControlsWin();
+  else hideOverlay();
+});
+ipcMain.on('overlay:hover', (e, v) => {
+  if (fromControls(e)) return;
   ov.hover = !!v;
   if (ov.timer) send(overlayWin, 'overlay:countdown', { remaining: ov.remaining, paused: ov.hover });
 });
@@ -1034,6 +1192,12 @@ function cleanSettings(incoming) {
     .filter((c) => c && typeof c.entity_id === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity_id))
     .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || '') }));
   s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
+  s.controlsWindow = s.controlsWindow === 'separate' ? 'separate' : 'together';
+  // Kept by dragging the window; Settings can only put it back next to the camera.
+  const cp = s.controlsPlacement || {};
+  s.controlsPlacement = cp.x === -1 && cp.y === -1
+    ? { displayId: null, x: -1, y: -1 }
+    : { displayId: null, x: -1, y: -1, ...(settings.controlsPlacement || {}) };
   const ent = (v) => (typeof v === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(v.trim()) ? v.trim() : '');
   s.cameras = (s.cameras || []).slice(0, 4).map((c) => ({
     camera: ent(c.camera),

@@ -28,6 +28,24 @@ function updateSound() {
 card.addEventListener('mouseenter', () => { api.send('overlay:interactive', true); api.send('overlay:hover', true); });
 card.addEventListener('mouseleave', () => { api.send('overlay:interactive', false); api.send('overlay:hover', false); });
 
+// The separate quick controls window can be dragged by its header.
+let draggable = false, drag = null;
+ctrlHead.addEventListener('pointerdown', (e) => {
+  if (!draggable || e.button !== 0 || e.target.closest('button')) return;
+  drag = { x: e.screenX, y: e.screenY, moved: false };
+  ctrlHead.setPointerCapture(e.pointerId);
+  api.send('controls:dragStart');
+});
+ctrlHead.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.screenX - drag.x, e.screenY - drag.y) < 4) return;
+  drag.moved = true;
+  api.send('controls:drag');
+});
+const endDrag = () => { if (drag) { api.send('controls:dragEnd', { moved: drag.moved }); drag = null; } };
+ctrlHead.addEventListener('pointerup', endDrag);
+ctrlHead.addEventListener('pointercancel', endDrag);
+
 const setStatus = (t) => { statusEl.textContent = t || ''; statusEl.classList.toggle('hidden', !t); };
 
 // --------------------------------------------------------------------------- show / hide
@@ -59,6 +77,8 @@ api.on('overlay:show', (m) => {
   if (m.showCamera && m.restartCamera) startCamera(m);
   else if (!m.showCamera) stopCamera();
 
+  draggable = !!m.draggable;
+  ctrlHead.classList.toggle('draggable', draggable);
   if (m.chime) playChime(m.chime, m.chimeVolume);
   requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('in')));
 });

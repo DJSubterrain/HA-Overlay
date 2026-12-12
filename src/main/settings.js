@@ -28,6 +28,10 @@ const DEFAULTS = {
 
   controls: [],          // [{ entity_id, name, icon }]
   controlsColumns: 4,
+  // Quick controls in the camera's window ('together') or in a window of their own ('separate'),
+  // which has its own window title and position. -1/-1 = next to the camera.
+  controlsWindow: 'together',
+  controlsPlacement: { displayId: null, x: -1, y: -1 },
 
   hotkey: 'CommandOrControl+Alt+D',
   hotkeyContent: 'both', // both | controls | camera
@@ -106,6 +110,7 @@ function merge(base, extra) {
   out.timers = { ...base.timers, ...(extra.timers || {}) };
   out.timers.placement = { ...base.timers.placement, ...((extra.timers || {}).placement || {}) };
   if (!Array.isArray(out.timers.sources)) out.timers.sources = [];
+  out.controlsPlacement = { ...base.controlsPlacement, ...(extra.controlsPlacement || {}) };
   out.media = { ...base.media, ...(extra.media || {}) };
   out.media.placement = { ...base.media.placement, ...((extra.media || {}).placement || {}) };
   out.media.wallpaper = { ...base.media.wallpaper, ...((extra.media || {}).wallpaper || {}) };

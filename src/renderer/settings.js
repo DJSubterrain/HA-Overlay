@@ -80,6 +80,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   renderShadows();
   setupTimers();
   setupMedia();
+  setupControlsWindow();
 
   $('testConn').onclick = () => loadEntities(true);
   $('tokenHelp').onclick = (e) => { e.preventDefault(); api.send('app:openExternal', ($('haUrl').value || S.haUrl).replace(/\/+$/, '') + '/profile/security'); };
@@ -95,6 +96,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   api.on('settings:goto', (id) => goTo(id));
   // A timer dragged on screen is saved straight away; keep this window's copy in step.
   api.on('settings:timerPlacement', (p) => { S.timers.placement = p; renderTimerPos(); });
+  api.on('settings:controlsPlacement', (p) => { S.controlsPlacement = p; renderCtrlPos(); });
   api.on('settings:mediaPlacement', (p) => { S.media.placement = p; renderMediaPos(); });
   setupScrollSpy();
   if (location.hash) goTo(location.hash.slice(1));
@@ -1010,6 +1012,21 @@ function renderUpdate(u) {
     case 'error': st.className = 'note bad'; st.textContent = 'Update check failed: ' + (u.message || 'unknown error'); break;
     default: st.textContent = `Version ${info.version}.`;
   }
+}
+
+// --------------------------------------------------------------------------- quick controls window
+
+function setupControlsWindow() {
+  $('controlsWindow').value = S.controlsWindow || 'together';
+  $('controlsWindow').onchange = (e) => { S.controlsWindow = e.target.value; renderCtrlPos(); markDirty(); };
+  $('ctrlPosReset').onclick = () => { S.controlsPlacement = { displayId: null, x: -1, y: -1 }; renderCtrlPos(); markDirty(); };
+  renderCtrlPos();
+}
+
+function renderCtrlPos() {
+  $('ctrlPosRow').classList.toggle('hidden', S.controlsWindow !== 'separate');
+  const p = S.controlsPlacement || {};
+  $('ctrlPos').textContent = p.x >= 0 ? `Where you dragged it (${p.x}, ${p.y})` : 'Next to the camera – drag its header to move it';
 }
 
 // --------------------------------------------------------------------------- media player
