@@ -257,6 +257,39 @@
           <span class="inline" id="mediaSwatches"></span>
         </div>
       </div>
+      <label class="row">
+        <span class="lbl">Look up cover art<small>Finds the cover online (Apple's iTunes search) from the artist and title – only those are sent</small></span>
+        <select id="mediaCover">
+          <option value="missing">When the player doesn't send one</option>
+          <option value="always">Always – prefer the looked-up cover</option>
+          <option value="off">Never</option>
+        </select>
+      </label>
+      <label class="row">
+        <span class="lbl">Background</span>
+        <select id="mediaWallSource">
+          <option value="blur">Blurred album art</option>
+          <option value="art">Album art</option>
+          <option value="picture">My own picture</option>
+        </select>
+      </label>
+      <div class="row" id="mediaWallPicRow">
+        <span class="lbl">Picture</span>
+        <div class="inline">
+          <span id="mediaWallThumb" class="wall-thumb"></span>
+          <button id="mediaWallPick" class="btn">Choose picture…</button>
+          <button id="mediaWallDel" class="btn hidden">Remove</button>
+          <span id="mediaWallMsg" class="note"></span>
+        </div>
+      </div>
+      <div class="row" id="mediaWallZoomRow">
+        <span class="lbl">Zoom</span>
+        <div class="inline"><input id="mediaWallZoom" type="range" min="100" max="300" step="5" class="vol"><span id="mediaWallZoomVal" class="note"></span></div>
+      </div>
+      <div class="row" id="mediaWallOpRow">
+        <span class="lbl">Opacity<small>Lower keeps the writing easier to read</small></span>
+        <div class="inline"><input id="mediaWallOp" type="range" min="0" max="100" step="1" class="vol"><span id="mediaWallOpVal" class="note"></span></div>
+      </div>
       <div class="row">
         <span class="lbl">Shortcut<small>Opens and closes the player. Backspace clears it.</small></span>
         <div class="inline"><button id="mediaHotkey" class="keycap"></button><span id="mediaHotkeyMsg" class="note"></span></div>

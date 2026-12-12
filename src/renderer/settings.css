@@ -287,3 +287,5 @@ input.num { width: 90px; }
 #mediaList .ci { grid-template-columns: 34px minmax(0,1.2fr) minmax(0,1fr) auto; }
 #mediaList .ci .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mediaSwatches .sw { width: 22px; height: 22px; }
+.wall-thumb { width: 96px; height: 54px; border-radius: 8px; background: var(--panel-2) center / cover no-repeat; border: 1px solid var(--line-2); flex: none; }
+.row.off { opacity: .45; pointer-events: none; }

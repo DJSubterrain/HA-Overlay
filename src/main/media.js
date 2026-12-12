@@ -81,4 +81,54 @@ function serviceFor(action, value, current) {
   }
 }
 
-module.exports = { describe, serviceFor, F };
+// ---------------------------------------------------------------------------- cover art lookup
+// For players that don't send album art (or send a poor one), find the cover by artist and
+// title in Apple's free iTunes Search API. Only the artist, title and album are sent.
+
+const covers = new Map(); // key -> url ('' = none found)
+const busy = new Map();   // key -> promise
+
+const norm = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\(.*?\)|\[.*?\]|feat\..*$|ft\..*$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function coverKey(p) {
+  return p.title ? `${norm(p.artist)}|${norm(p.title)}|${norm(p.album)}` : '';
+}
+
+/** A cached cover for this track: a url, '' for none, or undefined if not looked up yet. */
+function cachedCover(p) {
+  return covers.get(coverKey(p));
+}
+
+async function lookupCover(p) {
+  const key = coverKey(p);
+  if (!key) return '';
+  if (covers.has(key)) return covers.get(key);
+  if (busy.has(key)) return busy.get(key);
+  const job = (async () => {
+    let url = '';
+    try {
+      const term = [p.artist, p.title].filter(Boolean).join(' ').slice(0, 200);
+      const q = `https://itunes.apple.com/search?media=music&entity=song&limit=10&term=${encodeURIComponent(term)}`;
+      const res = await fetch(q, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) {
+        const list = ((await res.json()).results || []).filter((r) => r.artworkUrl100);
+        const a = norm(p.artist), t = norm(p.title), al = norm(p.album);
+        const score = (r) => (norm(r.trackName) === t ? 4 : norm(r.trackName).includes(t) ? 2 : 0)
+          + (a && norm(r.artistName).includes(a.split(' ')[0]) ? 3 : 0)
+          + (al && norm(r.collectionName) === al ? 2 : 0);
+        const best = list.map((r) => [score(r), r]).sort((x, y) => y[0] - x[0])[0];
+        // Needs the title and (if known) the artist to match, so a wrong cover isn't shown.
+        if (best && best[0] >= (a ? 5 : 4)) url = best[1].artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.');
+      }
+    } catch { /* offline or blocked: just no cover */ }
+    covers.set(key, url);
+    if (covers.size > 300) covers.delete(covers.keys().next().value);
+    busy.delete(key);
+    return url;
+  })();
+  busy.set(key, job);
+  return job;
+}
+
+module.exports = { describe, serviceFor, F, cachedCover, lookupCover };

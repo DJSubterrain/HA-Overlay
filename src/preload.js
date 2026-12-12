@@ -14,12 +14,12 @@ const SEND = new Set([
   'timer:size', 'timer:interactive', 'timer:action', 'timers:preview',
   'timer:dragStart', 'timer:drag', 'timer:dragEnd',
   'media:size', 'media:close', 'media:select', 'media:action', 'media:dragStart', 'media:drag', 'media:dragEnd',
-  'settings:mediaTest',
+  'settings:mediaTest', 'settings:mediaLook',
 ]);
 const INVOKE = new Set([
   'webrtc:getConfig', 'camera:snapshot', 'control:action', 'settings:get', 'settings:entities',
   'settings:save', 'settings:position', 'settings:tryHotkey', 'settings:iconFor', 'update:check', 'chime:list', 'chime:data', 'chime:add',
-  'timers:sources', 'settings:timerPosition',
+  'timers:sources', 'settings:timerPosition', 'media:addWallpaper', 'media:wallpaperData',
 ]);
 
 contextBridge.exposeInMainWorld('api', {

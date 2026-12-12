@@ -12,6 +12,7 @@ const { Updater, EVERY_HOURS } = require('./updater');
 const sounds = require('./sounds');
 const { TimerWatcher } = require('./timers');
 const media = require('./media');
+const wallpapers = require('./wallpapers');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -48,7 +49,7 @@ let timerWin = null;
 let mediaWin = null;
 let registeredMediaHotkey = null;
 // Media player panel: cfg is the settings it shows with (a Settings preview uses unsaved ones).
-const mw = { visible: false, cfg: null, art: new Map(), artBusy: new Set(), drag: null, lastSize: null, shownAt: 0 };
+const mw = { visible: false, cfg: null, wall: { file: '', data: '' }, art: new Map(), artBusy: new Set(), drag: null, lastSize: null, shownAt: 0 };
 // What the timer window shows: real timers, or a preview from Settings (unsaved settings).
 const tw = { visible: false, preview: null, alerting: new Set(), lastSize: null, drag: null };
 
@@ -750,14 +751,40 @@ function mediaSelected(cfg) {
 function pushMedia() {
   if (!mw.visible || !mediaWin) return;
   const cfg = mediaCfg();
-  const players = cfg.players.map((id) => media.describe(id, ha && ha.states[id]));
+  const players = cfg.players.map((id) => withCover(cfg, media.describe(id, ha && ha.states[id])));
   send(mediaWin, 'media:render', {
     players,
     selected: mediaSelected(cfg),
     accent: cfg.accent || settings.accent,
     connected: !!(ha && ha.connected),
+    wallpaper: wallpaperFor(cfg),
   });
   for (const p of players) loadArt(p.picture);
+}
+
+/** The background to draw. 'art' uses the cover the panel already has; a picture is read from disk once. */
+function wallpaperFor(cfg) {
+  const w = cfg.wallpaper || {};
+  if (w.source === 'art') return { source: 'art', zoom: w.zoom, opacity: w.opacity };
+  if (w.source !== 'picture' || !w.file) return null;
+  if (mw.wall.file !== w.file) mw.wall = { file: w.file, data: wallpapers.dataUrl(w.file) };
+  return mw.wall.data ? { source: 'picture', data: mw.wall.data, zoom: w.zoom, opacity: w.opacity } : null;
+}
+
+/**
+ * Use a cover found online when the player sends none (or always, if chosen). The lookup runs
+ * once per track; the panel is redrawn when it finishes.
+ */
+function withCover(cfg, p) {
+  const mode = cfg.coverLookup || 'missing';
+  if (mode === 'off' || !p.title || (mode === 'missing' && p.picture)) return p;
+  const found = media.cachedCover(p);
+  if (found === undefined) {
+    media.lookupCover(p).then((url) => { if (url && mw.visible) pushMedia(); });
+    return p;
+  }
+  if (found) p.picture = found;
+  return p;
 }
 
 /** Album art is fetched here, with the token, and handed over as a data URL. */
@@ -859,6 +886,14 @@ ipcMain.on('media:dragEnd', (_e, info) => {
   if (mw.lastSize) placeMediaWin(mw.lastSize);
 });
 ipcMain.on('settings:mediaTest', (_e, incoming) => showMedia(cleanSettings(incoming).media));
+// Settings changed how it looks (picture, zoom, opacity, colour): redraw an open player without taking focus.
+ipcMain.on('settings:mediaLook', (_e, incoming) => {
+  if (!mw.visible) return;
+  mw.cfg = cleanSettings(incoming).media;
+  pushMedia();
+});
+ipcMain.handle('media:addWallpaper', () => wallpapers.add(settingsWin));
+ipcMain.handle('media:wallpaperData', (_e, file) => wallpapers.dataUrl(file));
 
 function registerMediaHotkey(accel) {
   if (registeredMediaHotkey) {
@@ -1057,6 +1092,15 @@ function cleanSettings(incoming) {
   m.accent = m.accent === 'art' || /^#[0-9a-f]{6}$/i.test(m.accent || '') ? m.accent : '';
   m.hotkey = typeof m.hotkey === 'string' && m.hotkey.length < 60 ? m.hotkey : '';
   m.closeOnBlur = m.closeOnBlur !== false;
+  m.coverLookup = ['missing', 'always', 'off'].includes(m.coverLookup) ? m.coverLookup : 'missing';
+  const wp = m.wallpaper || {};
+  const num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  m.wallpaper = {
+    source: ['blur', 'art', 'picture'].includes(wp.source) ? wp.source : 'blur',
+    file: wallpapers.valid(wp.file) ? wp.file : '',
+    zoom: num(wp.zoom, 100, 300, 100),
+    opacity: num(wp.opacity, 0, 100, 60),
+  };
   // Kept by dragging the player; Settings can only put it back in the corner.
   const asked = m.placement || {};
   m.placement = asked.x === -1 && asked.y === -1 ? { ...md.placement } : { ...md.placement, ...(settings.media.placement || {}) };
@@ -1075,6 +1119,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   settings = next;
   store.save(settings);
   sounds.tidy(settings);
+  wallpapers.tidy(settings);
   setOpenAtLogin(!!openAtLogin);
 
   const hotkeyOk = registerHotkey(settings.hotkey);

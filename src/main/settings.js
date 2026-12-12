@@ -68,6 +68,10 @@ const DEFAULTS = {
     accent: '',           // '' = the app's accent, 'art' = taken from the album art, or '#rrggbb'
     hotkey: '',           // its own shortcut, e.g. 'CommandOrControl+Alt+M'
     closeOnBlur: true,    // hide when you click somewhere else
+    coverLookup: 'missing', // look up cover art online: 'missing' (when the player has none), 'always' or 'off'
+    // Background: 'blur' = blurred album art, 'art' = the cover art, 'picture' = your own picture
+    // (copied into the app's folder). Zoom and opacity apply to 'art' and 'picture'.
+    wallpaper: { source: 'blur', file: '', zoom: 100, opacity: 60 },
     placement: { displayId: null, x: -1, y: -1 }, // -1/-1 = bottom-right corner
   },
 };
@@ -104,6 +108,7 @@ function merge(base, extra) {
   if (!Array.isArray(out.timers.sources)) out.timers.sources = [];
   out.media = { ...base.media, ...(extra.media || {}) };
   out.media.placement = { ...base.media.placement, ...((extra.media || {}).placement || {}) };
+  out.media.wallpaper = { ...base.media.wallpaper, ...((extra.media || {}).wallpaper || {}) };
   if (!Array.isArray(out.media.players)) out.media.players = [];
   return out;
 }

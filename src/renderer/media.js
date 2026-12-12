@@ -88,6 +88,7 @@ function render() {
   $('art').classList.toggle('has', !!art);
   if (art && $('artImg').src !== art) $('artImg').src = art;
   $('bg').style.backgroundImage = art ? `url("${art}")` : 'none';
+  drawWallpaper(view.wallpaper, art);
   applyAccent(art);
 
   // Buttons
@@ -133,6 +134,20 @@ function render() {
   $('msg').textContent = msg;
   $('msg').classList.toggle('hidden', !msg);
   reportSize();
+}
+
+function drawWallpaper(w, art) {
+  const data = w ? (w.source === 'art' ? art : w.data) : '';
+  card.classList.toggle('has-wall', !!data);
+  const el = $('wall');
+  if (!data) { el.style.backgroundImage = 'none'; el.dataset.src = ''; return; }
+  const sig = String(data.length) + data.slice(-32);
+  if (el.dataset.src !== sig) {
+    el.dataset.src = sig;
+    el.style.backgroundImage = `url("${data}")`;
+  }
+  el.style.transform = `scale(${(w.zoom || 100) / 100})`;
+  el.style.opacity = String((w.opacity ?? 60) / 100);
 }
 
 function tick() {

@@ -1027,6 +1027,7 @@ function setupMedia() {
     const v = e.target.value;
     S.media.accent = v === 'custom' ? (/^#/.test(S.media.accent) ? S.media.accent : S.accent) : v;
     renderMediaSwatches();
+    mediaLook();
     markDirty();
   };
   $('mediaCloseOnBlur').checked = S.media.closeOnBlur !== false;
@@ -1040,9 +1041,65 @@ function setupMedia() {
     if (!S.media.players.length) { $('mediaNote').className = 'note bad'; $('mediaNote').textContent = 'Add a media player first.'; return; }
     api.send('settings:mediaTest', S);
   };
+  $('mediaWallPick').onclick = async () => {
+    const msg = $('mediaWallMsg');
+    msg.textContent = '';
+    try {
+      const file = await api.invoke('media:addWallpaper');
+      if (!file) return;
+      S.media.wallpaper.file = file;
+      S.media.wallpaper.source = 'picture';
+      $('mediaWallSource').value = 'picture';
+      renderMediaWall();
+      mediaLook();
+      markDirty();
+    } catch (e) {
+      msg.className = 'note bad';
+      msg.textContent = cleanErr(e);
+    }
+  };
+  $('mediaCover').value = S.media.coverLookup || 'missing';
+  $('mediaCover').onchange = (e) => { S.media.coverLookup = e.target.value; mediaLook(); markDirty(); };
+  $('mediaWallSource').value = S.media.wallpaper.source || 'blur';
+  $('mediaWallSource').onchange = (e) => { S.media.wallpaper.source = e.target.value; renderMediaWall(); mediaLook(); markDirty(); };
+  $('mediaWallDel').onclick = () => { S.media.wallpaper.file = ''; S.media.wallpaper.source = 'blur'; $('mediaWallSource').value = 'blur'; renderMediaWall(); mediaLook(); markDirty(); };
+  for (const [id, key] of [['mediaWallZoom', 'zoom'], ['mediaWallOp', 'opacity']]) {
+    $(id).value = S.media.wallpaper[key];
+    $(id).addEventListener('input', () => { S.media.wallpaper[key] = Number($(id).value); renderMediaWall(); mediaLook(); markDirty(); });
+  }
   renderMedia();
   renderMediaSwatches();
   renderMediaPos();
+  renderMediaWall();
+}
+
+// Redraw an open player straight away while its look is changed here.
+let lookTimer = null;
+function mediaLook() {
+  clearTimeout(lookTimer);
+  lookTimer = setTimeout(() => api.send('settings:mediaLook', S), 40);
+}
+
+let wallThumbFile = null;
+async function renderMediaWall() {
+  const w = S.media.wallpaper;
+  const has = !!w.file;
+  const src = w.source || 'blur';
+  $('mediaWallPicRow').classList.toggle('hidden', src !== 'picture');
+  $('mediaWallDel').classList.toggle('hidden', !has);
+  $('mediaWallPick').textContent = has ? 'Change picture…' : 'Choose picture…';
+  const adjustable = src === 'art' || (src === 'picture' && has);
+  $('mediaWallZoomRow').classList.toggle('hidden', src === 'blur');
+  $('mediaWallOpRow').classList.toggle('hidden', src === 'blur');
+  $('mediaWallZoomRow').classList.toggle('off', !adjustable);
+  $('mediaWallOpRow').classList.toggle('off', !adjustable);
+  $('mediaWallZoomVal').textContent = `${w.zoom}%`;
+  $('mediaWallOpVal').textContent = `${w.opacity}%`;
+  if (wallThumbFile !== w.file) {
+    wallThumbFile = w.file;
+    const data = has ? await api.invoke('media:wallpaperData', w.file) : '';
+    if (wallThumbFile === w.file) $('mediaWallThumb').style.backgroundImage = data ? `url("${data}")` : 'none';
+  }
 }
 
 function renderMedia() {
@@ -1091,14 +1148,14 @@ function renderMediaSwatches() {
     b.className = 'sw' + (S.media.accent.toLowerCase() === c ? ' on' : '');
     b.style.background = c;
     b.title = c;
-    b.onclick = () => { S.media.accent = c; renderMediaSwatches(); markDirty(); };
+    b.onclick = () => { S.media.accent = c; renderMediaSwatches(); mediaLook(); markDirty(); };
     box.appendChild(b);
   }
   const pick = document.createElement('input');
   pick.type = 'color';
   pick.value = S.media.accent;
   pick.title = 'Custom colour';
-  pick.oninput = () => { S.media.accent = pick.value; markDirty(); };
+  pick.oninput = () => { S.media.accent = pick.value; mediaLook(); markDirty(); };
   pick.onchange = () => renderMediaSwatches();
   box.appendChild(pick);
 }
