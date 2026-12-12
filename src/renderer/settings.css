@@ -280,3 +280,10 @@ input.num { width: 90px; }
 .cw-sw { display: flex; gap: 6px; flex-wrap: wrap; }
 .cw-sw .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); }
 .cw-sw .sw:hover { transform: scale(1.12); }
+
+/* Media player section */
+.grow { min-width: 0; }
+.grow-sel { min-width: 260px; }
+#mediaList .ci { grid-template-columns: 34px minmax(0,1.2fr) minmax(0,1fr) auto; }
+#mediaList .ci .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mediaSwatches .sw { width: 22px; height: 22px; }

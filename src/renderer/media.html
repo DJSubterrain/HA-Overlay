@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HA Overlay – Media player</title>
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="media.css">
+</head>
+<body>
+<div id="card" class="card">
+  <div class="bg" id="bg"></div>
+  <header id="head">
+    <span class="dot" id="stateDot"></span>
+    <select id="picker" title="Choose a media player"></select>
+    <span id="single" class="single"></span>
+    <span class="spacer"></span>
+    <button id="power" class="ic small" title="Turn on or off"></button>
+    <button id="close" class="ic small" title="Close"></button>
+  </header>
+  <div class="now">
+    <div class="art" id="art"><span class="ph" id="artPh"></span><img id="artImg" alt=""></div>
+    <div class="meta">
+      <div class="title" id="title"></div>
+      <div class="artist" id="artist"></div>
+      <div class="album" id="album"></div>
+    </div>
+  </div>
+  <div class="progress" id="progressRow">
+    <span class="t" id="pos">0:00</span>
+    <input id="seek" type="range" min="0" max="1000" value="0" step="1">
+    <span class="t" id="dur">0:00</span>
+  </div>
+  <div class="buttons">
+    <button id="shuffle" class="ic" title="Shuffle"></button>
+    <button id="prev" class="ic big" title="Previous"></button>
+    <button id="playPause" class="ic play" title="Play or pause"></button>
+    <button id="next" class="ic big" title="Next"></button>
+    <button id="repeat" class="ic" title="Repeat"></button>
+  </div>
+  <div class="volume" id="volumeRow">
+    <button id="mute" class="ic small" title="Mute"></button>
+    <input id="vol" type="range" min="0" max="100" value="50" step="1">
+    <span class="t" id="volVal"></span>
+  </div>
+  <div class="msg hidden" id="msg"></div>
+</div>
+<script src="ui-icons.js"></script>
+<script src="media.js"></script>
+</body>
+</html>

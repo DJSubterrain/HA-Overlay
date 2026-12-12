@@ -5,6 +5,7 @@ const ON = new Set([
   'overlay:show', 'overlay:hide', 'overlay:countdown', 'overlay:controls', 'overlay:camH',
   'webrtc:event', 'overlay:chime', 'settings:status', 'settings:goto', 'position:info', 'update:state',
   'timer:render', 'timer:alert', 'timer:stopAlert', 'settings:timerPlacement',
+  'media:render', 'media:art', 'settings:mediaPlacement',
 ]);
 const SEND = new Set([
   'webrtc:offer', 'webrtc:candidate', 'overlay:close', 'overlay:hover', 'overlay:videoSize', 'overlay:interactive', 'overlay:switchCamera',
@@ -12,6 +13,8 @@ const SEND = new Set([
   'app:openExternal', 'position:snap', 'position:done', 'update:install',
   'timer:size', 'timer:interactive', 'timer:action', 'timers:preview',
   'timer:dragStart', 'timer:drag', 'timer:dragEnd',
+  'media:size', 'media:close', 'media:select', 'media:action', 'media:dragStart', 'media:drag', 'media:dragEnd',
+  'settings:mediaTest',
 ]);
 const INVOKE = new Set([
   'webrtc:getConfig', 'camera:snapshot', 'control:action', 'settings:get', 'settings:entities',

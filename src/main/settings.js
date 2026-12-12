@@ -60,6 +60,16 @@ const DEFAULTS = {
     animateWhen: 'always', // always | muted (only when no sound plays)
     placement: { displayId: null, x: -1, y: -1 }, // -1/-1 = top-right corner
   },
+
+  // Media player panel: what's playing on Home Assistant media players, with its controls.
+  media: {
+    players: [],          // media_player entity ids to offer, in order
+    last: '',             // the one shown last time
+    accent: '',           // '' = the app's accent, 'art' = taken from the album art, or '#rrggbb'
+    hotkey: '',           // its own shortcut, e.g. 'CommandOrControl+Alt+M'
+    closeOnBlur: true,    // hide when you click somewhere else
+    placement: { displayId: null, x: -1, y: -1 }, // -1/-1 = bottom-right corner
+  },
 };
 
 function file() {
@@ -92,6 +102,9 @@ function merge(base, extra) {
   out.timers = { ...base.timers, ...(extra.timers || {}) };
   out.timers.placement = { ...base.timers.placement, ...((extra.timers || {}).placement || {}) };
   if (!Array.isArray(out.timers.sources)) out.timers.sources = [];
+  out.media = { ...base.media, ...(extra.media || {}) };
+  out.media.placement = { ...base.media.placement, ...((extra.media || {}).placement || {}) };
+  if (!Array.isArray(out.media.players)) out.media.players = [];
   return out;
 }
 

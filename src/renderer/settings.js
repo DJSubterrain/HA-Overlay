@@ -79,6 +79,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   renderFrames();
   renderShadows();
   setupTimers();
+  setupMedia();
 
   $('testConn').onclick = () => loadEntities(true);
   $('tokenHelp').onclick = (e) => { e.preventDefault(); api.send('app:openExternal', ($('haUrl').value || S.haUrl).replace(/\/+$/, '') + '/profile/security'); };
@@ -94,6 +95,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   api.on('settings:goto', (id) => goTo(id));
   // A timer dragged on screen is saved straight away; keep this window's copy in step.
   api.on('settings:timerPlacement', (p) => { S.timers.placement = p; renderTimerPos(); });
+  api.on('settings:mediaPlacement', (p) => { S.media.placement = p; renderMediaPos(); });
   setupScrollSpy();
   if (location.hash) goTo(location.hash.slice(1));
 
@@ -167,6 +169,7 @@ async function loadEntities(fromButton) {
     fillDatalist('eventList', entities.filter((e) => /^(event|binary_sensor)\./.test(e.entity_id)));
     fillDatalist('cameraList', entities.filter((e) => e.domain === 'camera'));
     loadTimerSources();
+    renderMedia();
     renderControls();
     renderResults();
   } catch (e) {
@@ -484,9 +487,17 @@ function prettyAccel(a) {
   }[p] || p)).join(isMac() ? ' ' : ' + ');
 }
 
+// Both shortcuts (the overlay's and the media player's) use the same recorder.
+const HOTKEYS = {
+  main: { btn: 'hotkey', msg: 'hotkeyMsg', get: () => S.hotkey, set: (v) => { S.hotkey = v; } },
+  media: { btn: 'mediaHotkey', msg: 'mediaHotkeyMsg', get: () => S.media.hotkey, set: (v) => { S.media.hotkey = v; } },
+};
+
 function renderHotkey() {
-  $('hotkey').textContent = prettyAccel(S.hotkey);
-  $('hotkey').onclick = startRecording;
+  for (const [which, h] of Object.entries(HOTKEYS)) {
+    $(h.btn).textContent = prettyAccel(h.get());
+    $(h.btn).onclick = () => startRecording(which);
+  }
 }
 
 const CODE_KEYS = {
@@ -504,9 +515,11 @@ function keyFromCode(code) {
   return CODE_KEYS[code] || null;
 }
 
-function startRecording() {
-  const btn = $('hotkey');
-  const msg = $('hotkeyMsg');
+function startRecording(which = 'main') {
+  const h = HOTKEYS[which];
+  const other = HOTKEYS[which === 'main' ? 'media' : 'main'];
+  const btn = $(h.btn);
+  const msg = $(h.msg);
   btn.classList.add('rec');
   btn.textContent = 'Press keys…';
   msg.className = 'note';
@@ -526,7 +539,7 @@ function startRecording() {
     if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(e.key)) return;
     if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) { msg.textContent = ''; done(); return; }
     if (e.code === 'Backspace' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
-      S.hotkey = '';
+      h.set('');
       msg.textContent = 'Shortcut cleared';
       markDirty();
       done();
@@ -545,13 +558,18 @@ function startRecording() {
       return;
     }
     const accel = [...mods, key].join('+');
-    const ok = await api.invoke('settings:tryHotkey', accel);
+    if (accel === other.get()) {
+      msg.className = 'note bad';
+      msg.textContent = prettyAccel(accel) + ' is already the ' + (which === 'main' ? 'media player' : 'overlay') + ' shortcut.';
+      return;
+    }
+    const ok = accel === h.get() || await api.invoke('settings:tryHotkey', accel);
     if (!ok) {
       msg.className = 'note bad';
       msg.textContent = prettyAccel(accel) + ' is already used by another app. Try another.';
       return;
     }
-    S.hotkey = accel;
+    h.set(accel);
     msg.className = 'note ok';
     msg.textContent = 'Saved when you press Save';
     markDirty();
@@ -994,6 +1012,102 @@ function renderUpdate(u) {
   }
 }
 
+// --------------------------------------------------------------------------- media player
+
+function setupMedia() {
+  $('mediaAdd').onchange = (e) => {
+    const id = e.target.value;
+    if (id && !S.media.players.includes(id)) S.media.players.push(id);
+    e.target.value = '';
+    renderMedia();
+    markDirty();
+  };
+  $('mediaAccentMode').value = S.media.accent === '' || S.media.accent === 'art' ? S.media.accent : 'custom';
+  $('mediaAccentMode').onchange = (e) => {
+    const v = e.target.value;
+    S.media.accent = v === 'custom' ? (/^#/.test(S.media.accent) ? S.media.accent : S.accent) : v;
+    renderMediaSwatches();
+    markDirty();
+  };
+  $('mediaCloseOnBlur').checked = S.media.closeOnBlur !== false;
+  $('mediaCloseOnBlur').onchange = (e) => { S.media.closeOnBlur = e.target.checked; markDirty(); };
+  $('mediaCorner').onclick = () => {
+    S.media.placement = { displayId: null, x: -1, y: -1 };
+    renderMediaPos();
+    markDirty();
+  };
+  $('mediaTry').onclick = () => {
+    if (!S.media.players.length) { $('mediaNote').className = 'note bad'; $('mediaNote').textContent = 'Add a media player first.'; return; }
+    api.send('settings:mediaTest', S);
+  };
+  renderMedia();
+  renderMediaSwatches();
+  renderMediaPos();
+}
+
+function renderMedia() {
+  const list = $('mediaList');
+  list.innerHTML = '';
+  if (!S.media.players.length) list.innerHTML = '<div class="empty">No players yet – add one below.</div>';
+  S.media.players.forEach((id, i) => {
+    const e = entityMap.get(id);
+    const row = document.createElement('div');
+    row.className = 'ci';
+    row.innerHTML = `
+      <span class="ico">${svgIcon(UI_ICONS.media)}</span>
+      <span class="nm" title="${esc(e ? e.name : id)}">${esc(e ? e.name : id)}</span>
+      <span class="eid" title="${esc(id)}">${esc(id)}${e ? '' : (entities.length ? ' – not found' : '')}</span>
+      <span class="acts">
+        <button class="mini" data-a="up" title="Move up">${svgIcon(UI_ICONS.up)}</button>
+        <button class="mini" data-a="down" title="Move down">${svgIcon(UI_ICONS.down)}</button>
+        <button class="mini del" data-a="del" title="Remove">${svgIcon(UI_ICONS.del)}</button>
+      </span>`;
+    row.querySelectorAll('.mini').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.a, L = S.media.players;
+      if (a === 'del') L.splice(i, 1);
+      if (a === 'up' && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+      if (a === 'down' && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+      renderMedia();
+      markDirty();
+    }));
+    list.appendChild(row);
+  });
+  const players = entities.filter((e) => e.domain === 'media_player' && !S.media.players.includes(e.entity_id));
+  $('mediaAdd').innerHTML = `<option value="">${entities.length ? (players.length ? 'Add a media player…' : 'No more media players') : 'Connect to Home Assistant to list players'}</option>` +
+    players.map((e) => `<option value="${esc(e.entity_id)}">${esc(e.name)} (${esc(e.entity_id)})</option>`).join('');
+  const note = $('mediaNote');
+  note.className = 'note';
+  note.textContent = S.media.players.length > 12 ? 'Up to 12 players.' : '';
+}
+
+function renderMediaSwatches() {
+  const box = $('mediaSwatches');
+  box.innerHTML = '';
+  const custom = /^#/.test(S.media.accent);
+  box.classList.toggle('hidden', !custom);
+  if (!custom) return;
+  for (const c of ACCENTS) {
+    const b = document.createElement('button');
+    b.className = 'sw' + (S.media.accent.toLowerCase() === c ? ' on' : '');
+    b.style.background = c;
+    b.title = c;
+    b.onclick = () => { S.media.accent = c; renderMediaSwatches(); markDirty(); };
+    box.appendChild(b);
+  }
+  const pick = document.createElement('input');
+  pick.type = 'color';
+  pick.value = S.media.accent;
+  pick.title = 'Custom colour';
+  pick.oninput = () => { S.media.accent = pick.value; markDirty(); };
+  pick.onchange = () => renderMediaSwatches();
+  box.appendChild(pick);
+}
+
+function renderMediaPos() {
+  const p = S.media.placement || {};
+  $('mediaPos').textContent = p.x < 0 ? 'Bottom-right corner' : `Where you dragged it (${p.x}, ${p.y})`;
+}
+
 // --------------------------------------------------------------------------- save
 
 async function save() {
@@ -1010,8 +1124,10 @@ async function save() {
       S.hasToken = true;
     }
     dirty = false;
-    msg.className = r.hotkeyOk ? 'note ok' : 'note bad';
-    msg.textContent = r.hotkeyOk ? 'Saved' : 'Saved, but the shortcut couldn’t be registered (another app may use it).';
+    const keysOk = r.hotkeyOk && r.mediaHotkeyOk !== false;
+    msg.className = keysOk ? 'note ok' : 'note bad';
+    msg.textContent = keysOk ? 'Saved'
+      : `Saved, but the ${r.hotkeyOk ? 'media player' : 'overlay'} shortcut couldn’t be registered (another app may use it).`;
     if (!entities.length && S.hasToken) loadEntities(false);
   } catch (e) {
     msg.className = 'note bad';

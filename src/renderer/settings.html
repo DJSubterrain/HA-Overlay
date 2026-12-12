@@ -22,6 +22,7 @@
     <a href="#shortcut" data-ic="keyboard">Shortcut</a>
     <a href="#placement" data-ic="placement">Placement</a>
     <a href="#timers" data-ic="timer">Timers</a>
+    <a href="#media" data-ic="media">Media player</a>
     <a href="#general" data-ic="general">Appearance</a>
     <a href="#about" data-ic="about">About</a>
   </nav>
@@ -226,6 +227,44 @@
       <div class="row">
         <span class="lbl"></span>
         <div class="inline"><button id="tPreview" class="btn primary">Try it – an 8-second timer</button><span class="note">Uses your unsaved choices</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Media player -->
+  <section id="media" class="sec">
+    <h2>Media player</h2>
+    <p class="lead">A small player that pops up with what's playing – Music Assistant, Spotify, speakers, TVs – with play, pause, skip, seek and volume. Open it from the tray or with its own shortcut.</p>
+    <div class="cardbox">
+      <div class="row">
+        <span class="lbl">Players<small>The first one is shown unless another is playing. Pick between them in the player.</small></span>
+        <div class="grow">
+          <div id="mediaList" class="ctrl-list"></div>
+          <div class="inline" style="margin-top:8px">
+            <select id="mediaAdd" class="grow-sel"><option value="">Add a media player…</option></select>
+          </div>
+          <div id="mediaNote" class="note"></div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Accent colour<small>For the play button, progress and volume</small></span>
+        <div class="inline wrap">
+          <select id="mediaAccentMode">
+            <option value="">Same as the app</option>
+            <option value="art">From the album art</option>
+            <option value="custom">Choose a colour</option>
+          </select>
+          <span class="inline" id="mediaSwatches"></span>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Shortcut<small>Opens and closes the player. Backspace clears it.</small></span>
+        <div class="inline"><button id="mediaHotkey" class="keycap"></button><span id="mediaHotkeyMsg" class="note"></span></div>
+      </div>
+      <label class="row switch-row"><span class="lbl">Close when I click somewhere else</span><input id="mediaCloseOnBlur" type="checkbox" class="switch"></label>
+      <div class="row">
+        <span class="lbl">Position<small>Drag the player to move it; it opens there next time</small></span>
+        <div class="inline"><span id="mediaPos" class="note"></span><button id="mediaCorner" class="btn">Reset to corner</button><button id="mediaTry" class="btn primary">Show player</button></div>
       </div>
     </div>
   </section>

@@ -11,6 +11,7 @@ const controls = require('./controls');
 const { Updater, EVERY_HOURS } = require('./updater');
 const sounds = require('./sounds');
 const { TimerWatcher } = require('./timers');
+const media = require('./media');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -44,6 +45,10 @@ let registeredHotkey = null;
 const updater = new Updater();
 const timers = new TimerWatcher();
 let timerWin = null;
+let mediaWin = null;
+let registeredMediaHotkey = null;
+// Media player panel: cfg is the settings it shows with (a Settings preview uses unsaved ones).
+const mw = { visible: false, cfg: null, art: new Map(), artBusy: new Set(), drag: null, lastSize: null, shownAt: 0 };
 // What the timer window shows: real timers, or a preview from Settings (unsaved settings).
 const tw = { visible: false, preview: null, alerting: new Set(), lastSize: null, drag: null };
 
@@ -130,6 +135,7 @@ function watchList() {
     ...settings.cameras.map((c) => c.trigger),
     ...settings.controls.map((c) => c.entity_id),
     ...timers.watched(),
+    ...((settings.media && settings.media.players) || []),
   ].filter(Boolean);
 }
 
@@ -168,12 +174,14 @@ function startHa() {
       });
     }
     if (settings.controls.some((c) => c.entity_id === id)) pushControls();
+    if (mw.visible && mediaCfg().players.includes(id)) pushMedia();
   });
   ha.start(watchList());
 }
 
 function setStatus(s) {
   haStatus = s;
+  if (mw.visible) pushMedia();
   if (tray) {
     tray.setToolTip('HA Overlay – ' + s);
     buildTrayMenu();
@@ -691,6 +699,182 @@ ipcMain.handle('timers:sources', async () => {
   return { connected: true, list: await timers.discover() };
 });
 
+// ---------------------------------------------------------------------------- media player panel
+
+const MEDIA_PAD = 18; // see-through room around the card for its shadow
+
+function mediaCfg() {
+  return mw.cfg || settings.media;
+}
+
+function createMediaWin() {
+  mediaWin = new BrowserWindow({
+    title: 'HA Overlay – Media player', // window rules (e.g. KDE's "Keep above") can match this
+    width: 380 + 2 * MEDIA_PAD,
+    height: 300,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    type: isMac ? 'panel' : undefined,
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true, backgroundThrottling: false },
+  });
+  mediaWin.setAlwaysOnTop(true, 'floating');
+  if (isMac) mediaWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  mediaWin.loadFile(path.join(RENDERER, 'media.html'));
+  mediaWin.webContents.on('did-finish-load', () => pushMedia());
+  // Clicking somewhere else puts it away, unless it has only just opened (the tray menu
+  // closing can take the focus for a moment).
+  mediaWin.on('blur', () => {
+    if (mw.visible && mediaCfg().closeOnBlur && !mw.drag && Date.now() - mw.shownAt > 400) hideMedia();
+  });
+  mediaWin.on('closed', () => { mediaWin = null; mw.visible = false; });
+}
+
+/** The player to show: the one picked last time, else one that's playing, else the first. */
+function mediaSelected(cfg) {
+  const list = cfg.players;
+  if (list.includes(settings.media.last)) return settings.media.last;
+  const playing = list.find((id) => ha && ha.states[id] && ha.states[id].state === 'playing');
+  return playing || list[0] || '';
+}
+
+function pushMedia() {
+  if (!mw.visible || !mediaWin) return;
+  const cfg = mediaCfg();
+  const players = cfg.players.map((id) => media.describe(id, ha && ha.states[id]));
+  send(mediaWin, 'media:render', {
+    players,
+    selected: mediaSelected(cfg),
+    accent: cfg.accent || settings.accent,
+    connected: !!(ha && ha.connected),
+  });
+  for (const p of players) loadArt(p.picture);
+}
+
+/** Album art is fetched here, with the token, and handed over as a data URL. */
+function loadArt(url) {
+  if (!url || !ha || mw.art.has(url) || mw.artBusy.has(url)) {
+    if (url && mw.art.has(url)) send(mediaWin, 'media:art', { url, data: mw.art.get(url) });
+    return;
+  }
+  mw.artBusy.add(url);
+  ha.image(url).then((data) => {
+    mw.art.set(url, data);
+    while (mw.art.size > 24) mw.art.delete(mw.art.keys().next().value);
+    send(mediaWin, 'media:art', { url, data });
+  }).catch(() => send(mediaWin, 'media:art', { url, data: '' }))
+    .finally(() => mw.artBusy.delete(url));
+}
+
+function placeMediaWin(size) {
+  if (!mediaWin || mw.drag) return;
+  const p = settings.media.placement || {};
+  const d = screen.getAllDisplays().find((x) => x.id === p.displayId) || screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const wa = d.workArea;
+  const w = Math.min(Math.round(size.w), wa.width);
+  const h = Math.min(Math.round(size.h), wa.height);
+  // Default: bottom-right, above the clock. Otherwise the card's top-left where it was dragged to.
+  let x = p.x < 0 ? wa.x + wa.width - w - MARGIN + MEDIA_PAD : wa.x + p.x - MEDIA_PAD;
+  let y = p.y < 0 ? wa.y + wa.height - h - MARGIN + MEDIA_PAD : wa.y + p.y - MEDIA_PAD;
+  x = Math.max(wa.x - MEDIA_PAD, Math.min(x, wa.x + wa.width - w + MEDIA_PAD));
+  y = Math.max(wa.y - MEDIA_PAD, Math.min(y, wa.y + wa.height - h + MEDIA_PAD));
+  mediaWin.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h });
+}
+
+function showMedia(cfg) {
+  mw.cfg = cfg || null;
+  if (!mediaCfg().players.length) { openSettings('media'); return; }
+  if (!mediaWin) createMediaWin();
+  mw.visible = true;
+  mw.shownAt = Date.now();
+  if (ha && cfg) ha.setWatch([...new Set([...watchList(), ...cfg.players])]);
+  if (mw.lastSize) placeMediaWin(mw.lastSize);
+  pushMedia();
+  mediaWin.showInactive();
+  mediaWin.focus();
+}
+
+function hideMedia() {
+  mw.visible = false;
+  if (mw.cfg && ha) ha.setWatch(watchList());
+  mw.cfg = null;
+  if (mediaWin) mediaWin.hide();
+}
+
+function toggleMedia() {
+  if (mw.visible) hideMedia();
+  else showMedia();
+}
+
+ipcMain.on('media:size', (_e, size) => {
+  if (!size || !(size.w > 0) || !(size.h > 0)) return;
+  mw.lastSize = { w: size.w + 2 * MEDIA_PAD, h: size.h + 2 * MEDIA_PAD };
+  placeMediaWin(mw.lastSize);
+});
+ipcMain.on('media:close', () => hideMedia());
+ipcMain.on('media:select', (_e, id) => {
+  if (typeof id !== 'string' || !mediaCfg().players.includes(id)) return;
+  settings.media.last = id;
+  store.save(settings);
+  pushMedia();
+});
+ipcMain.on('media:action', (_e, msg) => {
+  if (!msg || !ha || !mediaCfg().players.includes(msg.entity_id)) return;
+  const current = media.describe(msg.entity_id, ha.states[msg.entity_id]);
+  const svc = media.serviceFor(msg.action, msg.value, current);
+  if (svc) ha.callService('media_player', svc[0], msg.entity_id, svc[1]).catch(() => {});
+});
+// Dragging the card moves the window and remembers the spot (as the timers do).
+ipcMain.on('media:dragStart', () => {
+  if (!mediaWin) return;
+  const b = mediaWin.getBounds();
+  const c = screen.getCursorScreenPoint();
+  mw.drag = { cx: c.x, cy: c.y, x: b.x, y: b.y };
+});
+ipcMain.on('media:drag', () => {
+  const d = mw.drag;
+  if (!d || !mediaWin) return;
+  const c = screen.getCursorScreenPoint();
+  mediaWin.setPosition(Math.round(d.x + c.x - d.cx), Math.round(d.y + c.y - d.cy));
+});
+ipcMain.on('media:dragEnd', (_e, info) => {
+  if (!mw.drag) return;
+  mw.drag = null;
+  if (!mediaWin || !(info && info.moved)) return;
+  const b = mediaWin.getBounds();
+  const card = { x: b.x + MEDIA_PAD, y: b.y + MEDIA_PAD, width: Math.max(1, b.width - 2 * MEDIA_PAD), height: Math.max(1, b.height - 2 * MEDIA_PAD) };
+  const d = screen.getDisplayMatching(card);
+  settings.media.placement = { displayId: d.id, x: Math.max(0, card.x - d.workArea.x), y: Math.max(0, card.y - d.workArea.y) };
+  store.save(settings);
+  if (settingsWin) send(settingsWin, 'settings:mediaPlacement', settings.media.placement);
+  if (mw.lastSize) placeMediaWin(mw.lastSize);
+});
+ipcMain.on('settings:mediaTest', (_e, incoming) => showMedia(cleanSettings(incoming).media));
+
+function registerMediaHotkey(accel) {
+  if (registeredMediaHotkey) {
+    try { globalShortcut.unregister(registeredMediaHotkey); } catch {}
+    registeredMediaHotkey = null;
+  }
+  if (!accel || accel === registeredHotkey) return !accel;
+  try {
+    const ok = globalShortcut.register(accel, toggleMedia);
+    if (ok) registeredMediaHotkey = accel;
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------- hotkey
 
 function registerHotkey(accel) {
@@ -866,6 +1050,16 @@ function cleanSettings(incoming) {
   t.notify = !!t.notify;
   t.placement = { ...td.placement, ...(t.placement || {}) };
   if (t.placement.card) t.placement.card = true; else delete t.placement.card;
+  const md = store.DEFAULTS.media;
+  const m = s.media;
+  m.players = [...new Set((Array.isArray(m.players) ? m.players : []).filter((id) => /^media_player\.[a-z0-9_]+$/.test(id)))].slice(0, 12);
+  m.last = settings.media.last || ''; // kept by the player's picker
+  m.accent = m.accent === 'art' || /^#[0-9a-f]{6}$/i.test(m.accent || '') ? m.accent : '';
+  m.hotkey = typeof m.hotkey === 'string' && m.hotkey.length < 60 ? m.hotkey : '';
+  m.closeOnBlur = m.closeOnBlur !== false;
+  // Kept by dragging the player; Settings can only put it back in the corner.
+  const asked = m.placement || {};
+  m.placement = asked.x === -1 && asked.y === -1 ? { ...md.placement } : { ...md.placement, ...(settings.media.placement || {}) };
   delete s.autoUpdate;
   s.tokenEnc = settings.tokenEnc;
   s.tokenPlain = settings.tokenPlain;
@@ -884,6 +1078,8 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   setOpenAtLogin(!!openAtLogin);
 
   const hotkeyOk = registerHotkey(settings.hotkey);
+  const mediaHotkeyOk = registerMediaHotkey(settings.media.hotkey);
+  if (mw.visible) pushMedia();
   updater.setPolicy(settings.updatePolicy, settings.updateEvery);
   timers.configure(settings.timers);
   if (reconnect) startHa();
@@ -891,7 +1087,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   endTimerPreview();
   renderTimers();
   buildTrayMenu();
-  return { ok: true, hotkeyOk };
+  return { ok: true, hotkeyOk, mediaHotkeyOk };
 });
 
 ipcMain.on('settings:test', (_e, incoming) => {
@@ -908,8 +1104,8 @@ ipcMain.handle('chime:data', (_e, { id, customSounds }) =>
   sounds.dataUrl({ ...settings, customSounds: customSounds || settings.customSounds }, id));
 ipcMain.handle('chime:add', (_e, current) => sounds.add(settingsWin, { customSounds: current || [] }));
 
-ipcMain.on('settings:pauseHotkey', () => registerHotkey(null));
-ipcMain.on('settings:resumeHotkey', () => registerHotkey(settings.hotkey));
+ipcMain.on('settings:pauseHotkey', () => { registerHotkey(null); registerMediaHotkey(null); });
+ipcMain.on('settings:resumeHotkey', () => { registerHotkey(settings.hotkey); registerMediaHotkey(settings.media.hotkey); });
 
 ipcMain.handle('settings:tryHotkey', (_e, accel) => {
   // Check an accelerator can be registered without keeping it.
@@ -1214,6 +1410,10 @@ function buildTrayMenu() {
       enabled: settings.controls.length > 0,
       click: () => showOverlay('hotkey', settings, { showCamera: false, showControls: true }),
     },
+    {
+      label: 'Media player' + (settings.media.hotkey ? `\t${prettyAccel(settings.media.hotkey)}` : ''),
+      click: () => toggleMedia(),
+    },
     { type: 'separator' },
     { label: 'Settings…', click: () => openSettings() },
     {
@@ -1258,6 +1458,7 @@ app.whenReady().then(() => {
   createTimerWin();
   timers.configure(settings.timers);
   registerHotkey(settings.hotkey);
+  registerMediaHotkey(settings.media.hotkey);
   startHa();
   updater.init();
   updater.on('state', (st) => { send(settingsWin, 'update:state', st); buildTrayMenu(); });

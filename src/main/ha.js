@@ -256,6 +256,27 @@ class HaClient extends EventEmitter {
     return `data:${res.headers.get('content-type') || 'image/jpeg'};base64,${buf.toString('base64')}`;
   }
 
+  /**
+   * A picture a state points to (album art's entity_picture), as a data URL. Home Assistant's own
+   * addresses get the token; a picture elsewhere on the internet is fetched without it.
+   */
+  async image(url) {
+    if (!url || typeof url !== 'string') throw new Error('no picture');
+    const own = url.startsWith('/') || url.startsWith(this.base + '/');
+    const full = url.startsWith('/') ? this.base + url : url;
+    if (!own && !/^https:\/\//i.test(full)) throw new Error('picture not on Home Assistant');
+    const res = await fetch(full, {
+      headers: own ? { Authorization: `Bearer ${this.token}` } : {},
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`picture returned ${res.status}`);
+    const type = res.headers.get('content-type') || 'image/jpeg';
+    if (!/^image\//.test(type)) throw new Error('not a picture');
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 8 * 1024 * 1024) throw new Error('picture too big');
+    return `data:${type};base64,${buf.toString('base64')}`;
+  }
+
   teardown() {
     clearInterval(this.pingTimer);
     const ws = this.ws;
