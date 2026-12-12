@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const { app, shell, Notification } = require('electron');
 const { EventEmitter } = require('events');
 
@@ -19,6 +21,16 @@ const EVERY_HOURS = [1, 3, 6, 12, 24, 168];
  * Events: 'state' ({ status, version, progress, message, canInstall })
  *   status: idle | checking | none | available | downloading | ready | error
  */
+/** Installed by the setup program: its uninstaller sits next to the exe. */
+function installedWithSetup() {
+  if (process.env.PORTABLE_EXECUTABLE_DIR) return false;
+  try {
+    return fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`));
+  } catch {
+    return false;
+  }
+}
+
 class Updater extends EventEmitter {
   constructor() {
     super();
@@ -48,7 +60,9 @@ class Updater extends EventEmitter {
 
   get mode() {
     if (!app.isPackaged) return 'manual';
-    if (process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_DIR) return 'auto';
+    // Only the installed copy can update itself: the portable exe and the zip (a plain folder)
+    // can't run an installer – often blocked on work PCs anyway – so they say there's a new version.
+    if (process.platform === 'win32') return installedWithSetup() ? 'auto' : 'manual';
     if (process.platform === 'linux' && process.env.APPIMAGE) return 'auto';
     return 'manual';
   }
