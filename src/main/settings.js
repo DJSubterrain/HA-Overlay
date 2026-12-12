@@ -31,10 +31,13 @@ const DEFAULTS = {
   // Quick controls in the camera's window ('together') or in a window of their own ('separate'),
   // which has its own window title and position. -1/-1 = next to the camera.
   controlsWindow: 'together',
+  // What a click on the tray icon opens: 'camera', 'both' (camera with quick controls), 'controls' or 'media'
+  trayClick: 'both',
   controlsPlacement: { displayId: null, x: -1, y: -1 },
 
-  hotkey: 'CommandOrControl+Alt+D',
-  hotkeyContent: 'both', // both | controls | camera
+  // Global shortcuts: camera alone, camera with quick controls, quick controls alone.
+  // (The media player's is media.hotkey.)
+  hotkeys: { camera: '', both: 'CommandOrControl+Alt+D', controls: '' },
 
   accent: '#4fc3f7',
   frameStyle: 'glow',    // none | minimal | accent | glow | gradient | bezel
@@ -87,6 +90,17 @@ function file() {
 function merge(base, extra) {
   const out = { ...base, ...extra };
   out.placement = { ...base.placement, ...(extra.placement || {}) };
+  // Settings from before one shortcut per view: one shortcut and what it showed.
+  if (!extra.hotkeys && ('hotkey' in extra || 'hotkeyContent' in extra)) {
+    const kind = ['camera', 'both', 'controls'].includes(extra.hotkeyContent) ? extra.hotkeyContent : 'both';
+    out.hotkeys = { camera: '', both: '', controls: '' };
+    out.hotkeys[kind] = typeof extra.hotkey === 'string' ? extra.hotkey : base.hotkeys.both;
+    if (!extra.trayClick || extra.trayClick === 'hotkey') out.trayClick = kind;
+  }
+  out.hotkeys = { ...base.hotkeys, ...(out.hotkeys || {}) };
+  if (out.trayClick === 'hotkey') out.trayClick = 'both';
+  delete out.hotkey;
+  delete out.hotkeyContent;
   if (!Array.isArray(out.controls)) out.controls = [];
   // Settings from before multiple cameras: one camera + trigger at the top level.
   if (!Array.isArray(extra.cameras) && (extra.cameraEntity || extra.chimeEntity)) {

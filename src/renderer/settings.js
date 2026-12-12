@@ -62,8 +62,10 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   $('startMode').value = S.startMode || 'tray';
   $('startMode').disabled = !info.openAtLogin;
   $('startMode').addEventListener('change', () => { S.startMode = $('startMode').value; markDirty(); });
-  $('hotkeyContent').value = S.hotkeyContent || 'both';
-  $('hotkeyContent').addEventListener('change', (e) => { S.hotkeyContent = e.target.value; markDirty(); });
+  $('trayClick').value = S.trayClick || 'both';
+  $('trayClick').addEventListener('change', (e) => { S.trayClick = e.target.value; markDirty(); });
+  // On a Mac, clicking the menu bar icon opens its menu.
+  $('trayClickRow').classList.toggle('hidden', info.platform === 'darwin');
   $('token').placeholder = S.hasToken ? 'Saved – leave blank to keep it' : 'Paste the token here';
   $('token').addEventListener('input', markDirty);
 
@@ -490,9 +492,15 @@ function prettyAccel(a) {
 }
 
 // Both shortcuts (the overlay's and the media player's) use the same recorder.
+// The media player's shortcut appears twice (here and in its own section); both edit S.media.hotkey.
+const view = (k) => ({ get: () => S.hotkeys[k], set: (v) => { S.hotkeys[k] = v; } });
+const mediaKey = { get: () => S.media.hotkey, set: (v) => { S.media.hotkey = v; } };
 const HOTKEYS = {
-  main: { btn: 'hotkey', msg: 'hotkeyMsg', get: () => S.hotkey, set: (v) => { S.hotkey = v; } },
-  media: { btn: 'mediaHotkey', msg: 'mediaHotkeyMsg', get: () => S.media.hotkey, set: (v) => { S.media.hotkey = v; } },
+  camera: { btn: 'hkCamera', msg: 'hkCameraMsg', name: 'camera overlay', ...view('camera') },
+  both: { btn: 'hkBoth', msg: 'hkBothMsg', name: 'camera with quick controls', ...view('both') },
+  controls: { btn: 'hkControls', msg: 'hkControlsMsg', name: 'quick controls', ...view('controls') },
+  media: { btn: 'hkMedia', msg: 'hkMediaMsg', name: 'media player', ...mediaKey },
+  media2: { btn: 'mediaHotkey', msg: 'mediaHotkeyMsg', name: 'media player', ...mediaKey },
 };
 
 function renderHotkey() {
@@ -517,9 +525,11 @@ function keyFromCode(code) {
   return CODE_KEYS[code] || null;
 }
 
-function startRecording(which = 'main') {
+function startRecording(which) {
   const h = HOTKEYS[which];
-  const other = HOTKEYS[which === 'main' ? 'media' : 'main'];
+  // Another view already using these keys (the two media boxes are the same setting).
+  const usedBy = (accel) => Object.entries(HOTKEYS).find(([k, o]) => k !== which && o.get() === accel && o.get !== h.get &&
+    !(['media', 'media2'].includes(k) && ['media', 'media2'].includes(which)));
   const btn = $(h.btn);
   const msg = $(h.msg);
   btn.classList.add('rec');
@@ -560,9 +570,10 @@ function startRecording(which = 'main') {
       return;
     }
     const accel = [...mods, key].join('+');
-    if (accel === other.get()) {
+    const clash = usedBy(accel);
+    if (clash) {
       msg.className = 'note bad';
-      msg.textContent = prettyAccel(accel) + ' is already the ' + (which === 'main' ? 'media player' : 'overlay') + ' shortcut.';
+      msg.textContent = prettyAccel(accel) + ' is already the ' + clash[1].name + ' shortcut.';
       return;
     }
     const ok = accel === h.get() || await api.invoke('settings:tryHotkey', accel);
@@ -1198,10 +1209,13 @@ async function save() {
       S.hasToken = true;
     }
     dirty = false;
-    const keysOk = r.hotkeyOk && r.mediaHotkeyOk !== false;
-    msg.className = keysOk ? 'note ok' : 'note bad';
-    msg.textContent = keysOk ? 'Saved'
-      : `Saved, but the ${r.hotkeyOk ? 'media player' : 'overlay'} shortcut couldn’t be registered (another app may use it).`;
+    const names = { camera: 'camera overlay', both: 'camera with quick controls', controls: 'quick controls', media: 'media player' };
+    const failed = (r.failedHotkeys || []).map((k) => names[k]);
+    for (const h of Object.values(HOTKEYS)) $(h.msg).textContent = '';
+    msg.className = failed.length ? 'note bad' : 'note ok';
+    msg.textContent = failed.length
+      ? `Saved, but the ${failed.join(', ')} shortcut${failed.length > 1 ? 's' : ''} couldn’t be registered (another app may use ${failed.length > 1 ? 'them' : 'it'}).`
+      : 'Saved';
     if (!entities.length && S.hasToken) loadEntities(false);
   } catch (e) {
     msg.className = 'note bad';

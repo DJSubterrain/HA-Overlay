@@ -43,7 +43,7 @@ let settingsWin = null;
 let positionWin = null;
 let ha = null;
 let haStatus = 'Not connected';
-let registeredHotkey = null;
+const registeredHotkeys = {}; // view -> accelerator
 const updater = new Updater();
 const timers = new TimerWatcher();
 let timerWin = null;
@@ -268,7 +268,7 @@ function controlsCardRect(s, cameraCard) {
   return { x, y, width: w, height: h };
 }
 
-function showControlsWin(mode, s, cameraCard) {
+function showControlsWin(mode, s, cameraCard, hint = '') {
   if (!controlsWin) createControlsWin();
   const r = controlsCardRect(s, cameraCard);
   controlsWin.setBounds(windowBounds(r, s));
@@ -280,7 +280,7 @@ function showControlsWin(mode, s, cameraCard) {
       controls: describeControls(s),
       seconds: 0, accent: s.accent, pad: SHADOW,
       frame: s.frameStyle || 'minimal', shadow: s.shadowStrength || 'strong',
-      hotkeyHint: mode === 'hotkey' ? prettyAccel(s.hotkey) : '',
+      hotkeyHint: mode === 'hotkey' ? hint : '',
       platform: process.platform,
       draggable: true,
     });
@@ -366,6 +366,13 @@ function createOverlay() {
   overlayWin.on('closed', () => { overlayWin = null; });
 }
 
+// Which view a shortcut opens, for the hint shown in the quick controls header.
+const VIEWS = ['camera', 'both', 'controls'];
+function hintFor(s, showCamera, showControls) {
+  const k = showCamera ? (showControls ? 'both' : 'camera') : 'controls';
+  return prettyAccel((s.hotkeys || {})[k]);
+}
+
 function showOverlay(mode, s, { showCamera, showControls, camIndex = 0, _keepControls = false }) {
   if (!overlayWin) return;
   showControls = showControls && s.controls.length > 0;
@@ -376,12 +383,12 @@ function showOverlay(mode, s, { showCamera, showControls, camIndex = 0, _keepCon
   if (separateControls(s) && showControls) {
     if (!showCamera) {
       if (ov.visible) hideOverlay();
-      showControlsWin(mode, s, null);
+      showControlsWin(mode, s, null, hintFor(s, false, true));
       return;
     }
     const camCard = cardRect(s, true, false, camIndex);
     showOverlay(mode, s, { showCamera: true, showControls: false, camIndex, _keepControls: true });
-    showControlsWin(mode, s, camCard);
+    showControlsWin(mode, s, camCard, hintFor(s, true, true));
     return;
   }
   if (cw.visible && !_keepControls) hideControlsWin();
@@ -425,7 +432,7 @@ function showOverlay(mode, s, { showCamera, showControls, camIndex = 0, _keepCon
     pad: SHADOW,
     frame: s.frameStyle || 'minimal',
     shadow: s.shadowStrength || 'strong',
-    hotkeyHint: mode === 'hotkey' ? prettyAccel(s.hotkey) : '',
+    hotkeyHint: mode === 'hotkey' ? hintFor(s, showCamera, showControls) : '',
     platform: process.platform,
   });
 
@@ -483,17 +490,25 @@ ipcMain.on('overlay:switchCamera', (_e, delta) => {
   showOverlay(ov.mode, ov.s, { showCamera: true, showControls: ov.showControls, camIndex: next });
 });
 
-function toggleFromHotkey() {
+/** A view's shortcut: opens it, or closes the camera/quick controls if they're already open. */
+function toggleView(view) {
   if (ov.visible || cw.visible) {
     hideOverlay();
     hideControlsWin();
     return;
   }
-  const c = settings.hotkeyContent || 'both';
-  showOverlay('hotkey', settings, {
-    showCamera: c !== 'controls' && liveCams(settings).length > 0,
-    showControls: c !== 'camera',
-  });
+  openView(view);
+}
+
+/** Open 'camera' (alone), 'both' (camera with quick controls) or 'controls' (alone). */
+function openView(view) {
+  const hasCam = liveCams(settings).length > 0;
+  if (view === 'controls' || !hasCam) {
+    if (!settings.controls.length) { openSettings(hasCam ? 'controls' : 'doorbell'); return; }
+    showOverlay('hotkey', settings, { showCamera: false, showControls: true });
+    return;
+  }
+  showOverlay('hotkey', settings, { showCamera: true, showControls: view === 'both' });
 }
 
 // ---------------------------------------------------------------------------- WebRTC signalling
@@ -1058,7 +1073,7 @@ function registerMediaHotkey(accel) {
     try { globalShortcut.unregister(registeredMediaHotkey); } catch {}
     registeredMediaHotkey = null;
   }
-  if (!accel || accel === registeredHotkey) return !accel;
+  if (!accel || Object.values(registeredHotkeys).includes(accel)) return !accel;
   try {
     const ok = globalShortcut.register(accel, toggleMedia);
     if (ok) registeredMediaHotkey = accel;
@@ -1070,19 +1085,26 @@ function registerMediaHotkey(accel) {
 
 // ---------------------------------------------------------------------------- hotkey
 
-function registerHotkey(accel) {
-  if (registeredHotkey) {
-    try { globalShortcut.unregister(registeredHotkey); } catch {}
-    registeredHotkey = null;
+/** (Re)register the camera / camera+controls / controls shortcuts; returns the views that failed. */
+function registerHotkeys(hotkeys) {
+  for (const v of VIEWS) {
+    if (registeredHotkeys[v]) {
+      try { globalShortcut.unregister(registeredHotkeys[v]); } catch {}
+      delete registeredHotkeys[v];
+    }
   }
-  if (!accel) return true;
-  try {
-    const ok = globalShortcut.register(accel, toggleFromHotkey);
-    if (ok) registeredHotkey = accel;
-    return ok;
-  } catch {
-    return false;
+  const failed = [];
+  for (const v of VIEWS) {
+    const accel = hotkeys && hotkeys[v];
+    if (!accel || Object.values(registeredHotkeys).includes(accel)) continue;
+    try {
+      if (globalShortcut.register(accel, () => toggleView(v))) registeredHotkeys[v] = accel;
+      else failed.push(v);
+    } catch {
+      failed.push(v);
+    }
   }
+  return failed;
 }
 
 function prettyAccel(a) {
@@ -1133,7 +1155,8 @@ function openSettings(section) {
   });
   settingsWin.on('closed', () => {
     settingsWin = null;
-    registerHotkey(settings.hotkey); // in case recording paused it
+    registerHotkeys(settings.hotkeys); // in case recording paused them
+    registerMediaHotkey(settings.media.hotkey);
     if (isMac) app.dock && app.dock.hide();
   });
   if (isMac && app.dock) app.dock.show();
@@ -1159,7 +1182,7 @@ ipcMain.handle('settings:get', () => ({
   status: haStatus,
   version: app.getVersion(),
   openAtLogin: getOpenAtLogin(),
-  hotkeyRegistered: !!registeredHotkey,
+  hotkeyRegistered: Object.keys(registeredHotkeys).length > 0,
   wayland: waylandSession,
   update: updater.state,
   updateMode: updater.mode,
@@ -1193,6 +1216,16 @@ function cleanSettings(incoming) {
     .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || '') }));
   s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
   s.controlsWindow = s.controlsWindow === 'separate' ? 'separate' : 'together';
+  s.trayClick = ['camera', 'both', 'controls', 'media'].includes(s.trayClick) ? s.trayClick : 'both';
+  const keyOk = (v) => typeof v === 'string' && v.length < 60;
+  const seen = new Set();
+  const hk = {};
+  for (const v of VIEWS) {
+    const a = keyOk((s.hotkeys || {})[v]) ? s.hotkeys[v] : '';
+    hk[v] = a && !seen.has(a) ? a : ''; // one key, one view
+    if (a) seen.add(a);
+  }
+  s.hotkeys = hk;
   // Kept by dragging the window; Settings can only put it back next to the camera.
   const cp = s.controlsPlacement || {};
   s.controlsPlacement = cp.x === -1 && cp.y === -1
@@ -1255,6 +1288,7 @@ function cleanSettings(incoming) {
   m.last = settings.media.last || ''; // kept by the player's picker
   m.accent = m.accent === 'art' || /^#[0-9a-f]{6}$/i.test(m.accent || '') ? m.accent : '';
   m.hotkey = typeof m.hotkey === 'string' && m.hotkey.length < 60 ? m.hotkey : '';
+  if (Object.values(s.hotkeys).includes(m.hotkey)) m.hotkey = '';
   m.closeOnBlur = m.closeOnBlur !== false;
   m.coverLookup = ['missing', 'always', 'off'].includes(m.coverLookup) ? m.coverLookup : 'missing';
   const wp = m.wallpaper || {};
@@ -1286,8 +1320,10 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   wallpapers.tidy(settings);
   setOpenAtLogin(!!openAtLogin);
 
-  const hotkeyOk = registerHotkey(settings.hotkey);
-  const mediaHotkeyOk = registerMediaHotkey(settings.media.hotkey);
+  registerMediaHotkey(null); // so the views can take a key the media player had
+  const failed = registerHotkeys(settings.hotkeys);
+  if (!registerMediaHotkey(settings.media.hotkey)) failed.push('media');
+  const hotkeyOk = !failed.length;
   if (mw.visible) pushMedia();
   updater.setPolicy(settings.updatePolicy, settings.updateEvery);
   timers.configure(settings.timers);
@@ -1296,7 +1332,7 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   endTimerPreview();
   renderTimers();
   buildTrayMenu();
-  return { ok: true, hotkeyOk, mediaHotkeyOk };
+  return { ok: true, hotkeyOk, failedHotkeys: failed };
 });
 
 ipcMain.on('settings:test', (_e, incoming) => {
@@ -1313,8 +1349,8 @@ ipcMain.handle('chime:data', (_e, { id, customSounds }) =>
   sounds.dataUrl({ ...settings, customSounds: customSounds || settings.customSounds }, id));
 ipcMain.handle('chime:add', (_e, current) => sounds.add(settingsWin, { customSounds: current || [] }));
 
-ipcMain.on('settings:pauseHotkey', () => { registerHotkey(null); registerMediaHotkey(null); });
-ipcMain.on('settings:resumeHotkey', () => { registerHotkey(settings.hotkey); registerMediaHotkey(settings.media.hotkey); });
+ipcMain.on('settings:pauseHotkey', () => { registerHotkeys(null); registerMediaHotkey(null); });
+ipcMain.on('settings:resumeHotkey', () => { registerHotkeys(settings.hotkeys); registerMediaHotkey(settings.media.hotkey); });
 
 ipcMain.handle('settings:tryHotkey', (_e, accel) => {
   // Check an accelerator can be registered without keeping it.
@@ -1597,7 +1633,7 @@ function trayImage() {
 
 function buildTrayMenu() {
   if (!tray) return;
-  const hk = prettyAccel(settings.hotkey);
+  const hk = (v) => (settings.hotkeys[v] ? `\t${prettyAccel(settings.hotkeys[v])}` : '');
   const u = updater.state;
   const updateItems = ['available', 'ready', 'downloading'].includes(u.status) ? [
     {
@@ -1610,12 +1646,17 @@ function buildTrayMenu() {
   ] : [];
   const menu = Menu.buildFromTemplate([
     ...updateItems,
-    ...(liveCams(settings).length ? liveCams(settings).map((i) => ({
-      label: 'Show ' + (camOf(settings, i).title || 'camera'),
-      click: () => showOverlay('hotkey', settings, { showCamera: true, showControls: true, camIndex: i }),
+    ...(liveCams(settings).length ? liveCams(settings).map((i, n) => ({
+      label: 'Show ' + (camOf(settings, i).title || 'camera') + (n === 0 ? hk('camera') : ''),
+      click: () => showOverlay('hotkey', settings, { showCamera: true, showControls: false, camIndex: i }),
     })) : [{ label: 'Show camera', enabled: false }]),
     {
-      label: 'Quick controls' + (hk ? `\t${hk}` : ''),
+      label: 'Camera with quick controls' + hk('both'),
+      enabled: liveCams(settings).length > 0 && settings.controls.length > 0,
+      click: () => openView('both'),
+    },
+    {
+      label: 'Quick controls' + hk('controls'),
       enabled: settings.controls.length > 0,
       click: () => showOverlay('hotkey', settings, { showCamera: false, showControls: true }),
     },
@@ -1638,11 +1679,24 @@ function buildTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+/** A click on the tray icon: opens what Settings › Shortcut says, or closes whatever's open. */
+function trayClicked() {
+  if (ov.visible || cw.visible || mw.visible) {
+    hideOverlay();
+    hideControlsWin();
+    hideMedia();
+    return;
+  }
+  const what = settings.trayClick || 'both';
+  if (what === 'media') showMedia();
+  else openView(what);
+}
+
 function createTray() {
   tray = new Tray(trayImage());
   tray.setToolTip('HA Overlay');
   if (!isMac) {
-    tray.on('click', () => (ov.visible ? hideOverlay() : toggleFromHotkey()));
+    tray.on('click', () => trayClicked());
   }
   buildTrayMenu();
 }
@@ -1666,7 +1720,7 @@ app.whenReady().then(() => {
   createOverlay();
   createTimerWin();
   timers.configure(settings.timers);
-  registerHotkey(settings.hotkey);
+  registerHotkeys(settings.hotkeys);
   registerMediaHotkey(settings.media.hotkey);
   startHa();
   updater.init();

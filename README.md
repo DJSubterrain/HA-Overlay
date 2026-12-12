@@ -8,7 +8,7 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
 - **Quick controls**: add lights, switches, fans, scenes, scripts, buttons, locks, covers, media players and sensors; choose 1–6 columns; drag to reorder; rename
   - lights show their colour and brightness; **scroll over a light to dim or brighten it**
   - locks need a second tap, so a stray click can't unlock the door
-- **Global shortcut** (default `Ctrl+Alt+D`, `⌘⌥D` on a Mac) to show/hide the camera and controls
+- **Global shortcuts** for each view – camera alone, camera with quick controls (default `Ctrl+Alt+D`, `⌘⌥D` on a Mac), quick controls alone, and the media player – press again to close
 - Pick the monitor, then **drag a frame** to place and size it, or snap it to a corner; keeps the camera's shape
 - Countdown that pauses while your mouse is over it; start at login
 - **Chime on the computer**: three built-in sounds or your own mp3/ogg/wav, a volume slider, and a choice per camera (e.g. ding-dong for the doorbell, silent for motion)
@@ -46,11 +46,11 @@ The app isn't code-signed, so the first launch needs one extra step:
 2. **Connection:** enter your Home Assistant address (e.g. `http://homeassistant.local:8123`, or your external https address to use it away from home) and a **long-lived access token** (your HA profile › Security). The token is encrypted with your system keychain. Click **Test connection**.
 3. **Cameras:** pick your camera and what pops it up – the entity that changes when the doorbell is pressed (e.g. `event.front_door_chime`) or a motion sensor. Add more cameras (up to 4) if you like.
 4. **Quick controls:** search and add the things you want buttons for, choose the number of columns.
-5. **Shortcut:** click the key box and press your combination.
+5. **Shortcuts:** click a key box and press your combination – one for each view you want a shortcut for.
 6. **Placement:** choose a monitor and click **Set position…** to drag the frame into place.
 7. Click **Preview** to try it, then **Save**.
 
-The tray icon menu has **Show <camera>** for each camera, **Quick controls**, **Settings…** and **Quit**. On Windows and Linux, clicking the tray icon toggles the overlay too.
+The tray icon menu has **Show <camera>** for each camera, **Camera with quick controls**, **Quick controls**, **Media player**, **Settings…** and **Quit**. On Windows and Linux, clicking the tray icon opens the view you choose in *Settings › Shortcuts* (camera alone, camera with quick controls, quick controls alone, or the media player), and clicking again closes it.
 
 With **Start when I log in** on, **When it starts at login** chooses what you see: nothing (it waits in the tray), a short "running" notification, or the Settings window. Opening the app yourself always shows Settings.
 

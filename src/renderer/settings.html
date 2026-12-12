@@ -19,7 +19,7 @@
     <a href="#connection" data-ic="connection">Connection</a>
     <a href="#doorbell" data-ic="doorbell">Cameras</a>
     <a href="#controls" data-ic="controls">Quick controls</a>
-    <a href="#shortcut" data-ic="keyboard">Shortcut</a>
+    <a href="#shortcut" data-ic="keyboard">Shortcuts</a>
     <a href="#placement" data-ic="placement">Placement</a>
     <a href="#timers" data-ic="timer">Timers</a>
     <a href="#media" data-ic="media">Media player</a>
@@ -124,19 +124,32 @@
 
   <!-- Shortcut -->
   <section id="shortcut" class="sec">
-    <h2>Shortcut</h2>
-    <p class="lead">A keyboard shortcut that works from any app, to open and close the overlay.</p>
+    <h2>Shortcuts</h2>
+    <p class="lead">Keyboard shortcuts that work from any app. Press one to open its view, and again to close it. Click a key box, then press the keys; Backspace clears it.</p>
     <div class="cardbox">
       <div class="row">
-        <span class="lbl">Shortcut<small>Click, then press the keys. Backspace clears it.</small></span>
-        <div class="inline"><button id="hotkey" class="keycap"></button><span id="hotkeyMsg" class="note"></span></div>
+        <span class="lbl">Camera overlay alone</span>
+        <div class="inline"><button id="hkCamera" class="keycap"></button><span id="hkCameraMsg" class="note"></span></div>
       </div>
-      <label class="row">
-        <span class="lbl">Shows</span>
-        <select id="hotkeyContent">
-          <option value="both">Camera and quick controls</option>
-          <option value="controls">Quick controls only</option>
-          <option value="camera">Camera only</option>
+      <div class="row">
+        <span class="lbl">Camera overlay with quick controls</span>
+        <div class="inline"><button id="hkBoth" class="keycap"></button><span id="hkBothMsg" class="note"></span></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Quick controls alone</span>
+        <div class="inline"><button id="hkControls" class="keycap"></button><span id="hkControlsMsg" class="note"></span></div>
+      </div>
+      <div class="row">
+        <span class="lbl">Media player</span>
+        <div class="inline"><button id="hkMedia" class="keycap"></button><span id="hkMediaMsg" class="note"></span></div>
+      </div>
+      <label class="row" id="trayClickRow">
+        <span class="lbl">Clicking the tray icon shows<small>Click it again to close</small></span>
+        <select id="trayClick">
+          <option value="camera">Camera overlay alone</option>
+          <option value="both">Camera overlay with quick controls</option>
+          <option value="controls">Quick controls alone</option>
+          <option value="media">Media player</option>
         </select>
       </label>
       <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're on Wayland, where most desktops don't let apps use global shortcuts. Use the tray icon, or log in with an X11 session.</div></div>
