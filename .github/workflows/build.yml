@@ -51,6 +51,7 @@ jobs:
           path: |
             dist/latest*.yml
             dist/*.exe
+            dist/*-win-x64.zip
             dist/*.dmg
             dist/*.AppImage
             dist/*.deb
@@ -63,6 +64,7 @@ jobs:
           # latest*.yml and .blockmap files are what the in-app updater reads.
           files: |
             dist/*.exe
+            dist/*-win-x64.zip
             dist/*.dmg
             dist/*.AppImage
             dist/*.deb
