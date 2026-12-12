@@ -25,7 +25,7 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
   - accent colour: the same as the app, taken from the album art, or any colour you choose
   - if a player doesn't send album art, the cover can be looked up online (Apple's iTunes search – only the artist, title and album are sent; can be turned off)
   - background: the blurred album art, the album art itself, or your own picture, with zoom and opacity
-- **Updates itself** from GitHub Releases (Windows installer and Linux AppImage; on macOS and the portable/.deb builds it tells you about new versions and opens the download page); checks every hour to once a week – you choose in Settings › About – and shows a notification when a new version is out
+- **Updates itself** from GitHub Releases (Windows installer and Linux AppImage; on macOS and the portable, zip and .deb builds it tells you about new versions and opens the download page); checks every hour to once a week – you choose in Settings › About – and shows a notification when a new version is out
 - Six frame designs (none, minimal, accent, glow, gradient, bezel) and a drop shadow, all in your accent colour
 
 ## Download
@@ -34,7 +34,7 @@ Get the latest build from the [Releases](../../releases) page:
 
 | System | File |
 |---|---|
-| Windows 10/11 | `…-win-setup.exe` (installer) or `…-win-portable.exe` (no install) |
+| Windows 10/11 | `…-win-setup.exe` (installer), `…-win-portable.exe` (one file, no install) or `…-win-x64.zip` (a folder, no install – extract it and run `HA Overlay.exe`; handy where .exe downloads are blocked) |
 | macOS (Apple Silicon) | `…-mac-arm64.dmg` |
 | macOS (Intel) | `…-mac-x64.dmg` |
 | Linux | `….AppImage` (any distro) or `….deb` (Debian, Ubuntu, Mint) |
