@@ -132,3 +132,6 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.10.7
 - Android: a crash is written to the app log (Copy the log) before Android closes the app, and if the square layouts fail on a phone the widget uses stretched keys instead of crashing.
+
+## 2.10.8
+- Android: Glass lights asks for one row (its minimum height is 40 dp, one cell by Android's rule), so launchers add it as 4 x 1.
