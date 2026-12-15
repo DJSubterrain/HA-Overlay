@@ -178,6 +178,7 @@ async function loadEntities(fromButton) {
     fillDatalist('alertEntityList', entities.filter((e) => !['automation', 'script', 'scene', 'update', 'button', 'zone', 'conversation', 'tts', 'stt', 'wake_word'].includes(e.domain)));
     fillDatalist('parcelList', parcelSensors());
     renderAlerts();
+    renderDndFollow();
     loadTimerSources();
     renderMedia();
     renderControls();
@@ -1087,6 +1088,8 @@ function setupNotifications() {
   $('dndAlerts').onchange = (e) => { d.holdAlerts = e.target.checked; markDirty(); };
   $('dndPhone').onchange = (e) => { d.holdPhone = e.target.checked; markDirty(); };
   api.on('settings:dnd', (nd) => { d.until = nd.until; renderDnd(); });
+  api.on('settings:dndState', () => renderDnd());
+  if (!Array.isArray(d.follow)) d.follow = [];
   renderDnd();
   renderAlerts();
 }
@@ -1108,11 +1111,43 @@ function renderDnd() {
     $('dndDays').appendChild(b);
   });
   for (const id of ['dndFrom', 'dndTo']) $(id).disabled = !d.enabled;
-  const now = new Date();
-  const paused = d.until > now.getTime();
-  $('dndNow').textContent = paused
-    ? `Paused from the tray until ${new Date(d.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-    : d.enabled ? `Quiet ${d.from}–${d.to}. Pause it any time from the tray menu.` : 'Off. You can also pause notifications for an hour from the tray menu.';
+  renderDndFollow();
+  api.invoke('settings:dndState').then((st) => {
+    $('dndNow').textContent = st.quiet ? `Quiet – ${st.text}.`
+      : d.enabled ? `Not quiet now. Quiet hours ${d.from}–${d.to}; pause any time from the tray menu.` : 'Not quiet now. You can pause notifications from the tray menu.';
+  }).catch(() => {});
+}
+
+// Phones' Do not disturb (Home Assistant app), iPhone Focus, and speakers' Do not disturb switches.
+const dndCandidates = () => entities.filter((e) =>
+  /_do_not_disturb(_sensor)?(_\d+)?$/.test(e.entity_id) || (e.domain === 'binary_sensor' && /_focus(_\d+)?$/.test(e.entity_id)));
+
+function renderDndFollow() {
+  const d = S.dnd;
+  const box = $('dndFollow');
+  const list = dndCandidates();
+  // Keep ones already chosen even if Home Assistant isn't answering right now.
+  const ids = [...new Set([...list.map((e) => e.entity_id), ...d.follow])];
+  box.innerHTML = '';
+  for (const id of ids) {
+    const e = entityMap.get(id);
+    const b = document.createElement('button');
+    b.className = 'chip' + (d.follow.includes(id) ? ' on' : '');
+    const name = e ? e.name.replace(/\s*Do Not Disturb( sensor)?$/i, '') : id;
+    const on = e && !['off', 'unavailable', 'unknown', ''].includes(e.state);
+    b.textContent = name + (e && /^sensor\./.test(id) && on ? ` (now: ${e.state.replace(/_/g, ' ')})` : e && on ? ' (on now)' : '');
+    b.title = id;
+    b.onclick = () => {
+      d.follow = d.follow.includes(id) ? d.follow.filter((x) => x !== id) : [...d.follow, id];
+      renderDndFollow();
+      markDirty();
+    };
+    box.appendChild(b);
+  }
+  $('dndFollowNote').textContent = !entities.length
+    ? 'Connect to Home Assistant to list them.'
+    : (list.some((e) => /^sensor\./.test(e.entity_id)) ? '' : 'No phone Do not disturb sensor found. ')
+      + 'On Android, turn on the Do Not Disturb sensor in the Home Assistant app (Settings › Companion app › Manage sensors); on iPhone, the Focus sensor. They\'re off until you do.';
 }
 
 async function loadPhones() {

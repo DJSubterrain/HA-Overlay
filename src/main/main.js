@@ -142,6 +142,7 @@ function watchList() {
     ...timers.watched(),
     ...((settings.media && settings.media.players) || []),
     ...(settings.alerts || []).filter((a) => a.enabled).map((a) => a.entity_id),
+    ...((settings.dnd && settings.dnd.follow) || []),
   ].filter(Boolean);
 }
 
@@ -173,6 +174,7 @@ function startHa() {
   ha.on('state', (id, st, changed) => {
     timers.onState(id, st, changed);
     checkAlerts(id, st, changed);
+    if (settings.dnd.follow.includes(id)) { lastQuiet = quiet(); buildTrayMenu(); send(settingsWin, 'settings:dndState', dndState()); }
     if (changed && !['unavailable', 'unknown', ''].includes(st.state)) {
       settings.cameras.forEach((c, i) => {
         if (c.trigger !== id || !c.camera) return;
@@ -500,7 +502,7 @@ function ring(i = 0) {
 
 // ---------------------------------------------------------------------------- alerts, messages, Do not disturb
 
-const quiet = () => alerts.isQuiet(settings.dnd);
+const quiet = () => alerts.isQuiet(settings.dnd, new Date(), ha && ha.states);
 const alertPrev = new Map(); // entity -> last state seen, to know what it changed from
 
 function checkAlerts(id, st, changed) {
@@ -613,6 +615,22 @@ ipcMain.handle('history:clear', async () => {
 });
 ipcMain.on('history:seen', () => { history.markSeen(); buildTrayMenu(); });
 history.onChange(() => send(settingsWin, 'history:changed'));
+
+/** What's making it quiet right now, in words (tray menu and Settings). */
+function dndState() {
+  const d = settings.dnd;
+  const t = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (d.until > Date.now()) return { quiet: true, text: `Paused until ${t(d.until)}` };
+  const on = alerts.followedOn(d, ha && ha.states);
+  if (on.length) {
+    const st = ha.states[on[0]];
+    const name = (st.attributes && st.attributes.friendly_name) || on[0];
+    return { quiet: true, text: `${name.replace(/\s*Do Not Disturb( sensor)?$/i, '')}'s Do not disturb is on` };
+  }
+  if (quiet()) return { quiet: true, text: 'Quiet hours now' };
+  return { quiet: false, text: 'Off right now' };
+}
+ipcMain.handle('settings:dndState', () => dndState());
 
 function pauseDnd(ms) {
   settings.dnd.until = ms ? Date.now() + ms : 0;
@@ -1393,6 +1411,7 @@ function cleanSettings(incoming) {
     from: hhmm(d.from, dd.from),
     to: hhmm(d.to, dd.to),
     days: [...new Set((Array.isArray(d.days) ? d.days : dd.days).map(Number).filter((n) => n >= 0 && n <= 6))].sort(),
+    follow: [...new Set((Array.isArray(d.follow) ? d.follow : []).filter((x) => /^(sensor|binary_sensor|switch|input_boolean)\.[a-z0-9_]+$/.test(String(x))))].slice(0, 10),
     until: settings.dnd ? settings.dnd.until || 0 : 0, // set from the tray, not Settings
     holdRings: d.holdRings !== false,
     holdAlerts: d.holdAlerts !== false,
@@ -1855,7 +1874,7 @@ function buildTrayMenu() {
     {
       label: quiet() ? 'Do not disturb – on' : 'Do not disturb',
       submenu: [
-        { label: settings.dnd.until > Date.now() ? `Paused until ${new Date(settings.dnd.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : (quiet() ? 'Quiet hours now' : 'Off right now'), enabled: false },
+        { label: dndState().text, enabled: false },
         { label: 'Pause for 1 hour', click: () => pauseDnd(3600e3) },
         { label: 'Pause for 4 hours', click: () => pauseDnd(4 * 3600e3) },
         { label: 'Resume now', enabled: settings.dnd.until > Date.now(), click: () => pauseDnd(0) },

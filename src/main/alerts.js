@@ -53,10 +53,23 @@ const toMin = (hhmm) => {
   return m ? Math.min(23, +m[1]) * 60 + Math.min(59, +m[2]) : null;
 };
 
-/** Is it a quiet time now? Paused-until counts, then the weekly schedule. */
-function isQuiet(dnd, now = new Date()) {
+// A phone's (or speaker's) Do not disturb counts as on in any of these states. Android's sensor
+// reports off / priority_only / alarms_only / total_silence; iOS Focus and switches report on / off.
+const isOnDnd = (state) => !['off', 'unavailable', 'unknown', '', undefined, null].includes(state);
+
+/** Which followed devices have Do not disturb on right now. */
+function followedOn(dnd, states) {
+  return (dnd && Array.isArray(dnd.follow) ? dnd.follow : []).filter((id) => states && states[id] && isOnDnd(states[id].state));
+}
+
+/**
+ * Is it a quiet time now? Paused-until counts, then a followed phone's own Do not disturb
+ * (so its night-time schedule silences the PC too), then the weekly schedule.
+ */
+function isQuiet(dnd, now = new Date(), states = null) {
   if (!dnd) return false;
   if (dnd.until && dnd.until > now.getTime()) return true;
+  if (followedOn(dnd, states).length) return true;
   if (!dnd.enabled) return false;
   const from = toMin(dnd.from), to = toMin(dnd.to);
   if (from == null || to == null || from === to) return false;
@@ -103,4 +116,4 @@ function automationFor(rule, name) {
   };
 }
 
-module.exports = { matches, words, pretty, isQuiet, automationId, automationFor };
+module.exports = { matches, words, pretty, isQuiet, followedOn, automationId, automationFor };

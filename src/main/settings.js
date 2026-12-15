@@ -74,7 +74,9 @@ const DEFAULTS = {
   // Messages Home Assistant automations send with the ha_overlay_notify event.
   haMessages: true,
   // Do not disturb: hold back popups, chimes and desktop alerts at these times (they go into History).
-  dnd: { enabled: false, from: '22:00', to: '07:00', days: [0, 1, 2, 3, 4, 5, 6], until: 0, holdRings: true, holdAlerts: true, holdPhone: false },
+  // follow: Do-not-disturb entities (a phone's from the Home Assistant app, a speaker's switch) –
+  // when any is on, it's quiet here too.
+  dnd: { enabled: false, from: '22:00', to: '07:00', days: [0, 1, 2, 3, 4, 5, 6], follow: [], until: 0, holdRings: true, holdAlerts: true, holdPhone: false },
   // History of rings, alerts and messages.
   historyKeep: true,
 

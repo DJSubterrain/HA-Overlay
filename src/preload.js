@@ -5,7 +5,7 @@ const ON = new Set([
   'overlay:show', 'overlay:hide', 'overlay:countdown', 'overlay:controls', 'overlay:camH',
   'webrtc:event', 'overlay:chime', 'settings:status', 'settings:goto', 'position:info', 'update:state',
   'timer:render', 'timer:alert', 'timer:stopAlert', 'settings:timerPlacement',
-  'media:render', 'media:art', 'settings:mediaPlacement', 'settings:controlsPlacement', 'history:changed', 'settings:dnd',
+  'media:render', 'media:art', 'settings:mediaPlacement', 'settings:controlsPlacement', 'history:changed', 'settings:dnd', 'settings:dndState',
 ]);
 const SEND = new Set([
   'webrtc:offer', 'webrtc:candidate', 'overlay:close', 'overlay:hover', 'overlay:videoSize', 'overlay:interactive', 'overlay:switchCamera',
@@ -20,7 +20,7 @@ const INVOKE = new Set([
   'webrtc:getConfig', 'camera:snapshot', 'control:action', 'settings:get', 'settings:entities',
   'settings:save', 'settings:position', 'settings:tryHotkey', 'settings:iconFor', 'update:check', 'chime:list', 'chime:data', 'chime:add',
   'timers:sources', 'settings:timerPosition', 'media:addWallpaper', 'media:wallpaperData',
-  'alerts:test', 'alerts:phones', 'alerts:computerName', 'history:list', 'history:image', 'history:remove', 'history:clear',
+  'alerts:test', 'alerts:phones', 'settings:dndState', 'alerts:computerName', 'history:list', 'history:image', 'history:remove', 'history:clear',
 ]);
 
 contextBridge.exposeInMainWorld('api', {
