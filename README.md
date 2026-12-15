@@ -117,3 +117,6 @@ Windows releases are being set up for code signing: free code signing provided b
 ## 2.10.2
 - Android: a lit button now looks lit rather than solid: still glass, warmed through, with the light glowing from the bulb and an amber edge.
 - Android: square buttons (on by default, Android 12 and later), and your own name for each button, or "Use room names" to fill them in from your Home Assistant areas.
+
+## 2.10.3
+- Android: a widget that loses its setup (for example when the launcher gives it a new number) takes back the setup that was saved for it, and setups are written straight away. A short log of what the widgets did is shown in the app (Copy the log), to help find any problem that is left.

@@ -50,6 +50,19 @@ public class MainActivity extends Activity {
         Ui.note(this, col, "Long-press your home screen, choose Widgets, and find \"Glass lights\" under HA Overlay. "
                 + "Or add one from here:");
         Ui.button(this, col, "Add Glass lights to the home screen", this::pinWidget);
+
+        Ui.heading(this, col, "Log");
+        Ui.note(this, col, "What the widgets did lately, newest first. Kept on this phone only.");
+        Ui.button(this, col, "Copy the log", () -> {
+            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("HA Overlay log",
+                    "HA Overlay " + BuildConfig.VERSION_NAME + "\n" + Prefs.log(this)));
+            Toast.makeText(this, "Copied.", Toast.LENGTH_SHORT).show();
+        });
+        TextView log = Ui.note(this, col, Prefs.log(this).isEmpty() ? "(empty)" : Prefs.log(this));
+        log.setTextIsSelectable(true);
+        log.setTypeface(android.graphics.Typeface.MONOSPACE);
+        log.setTextSize(11);
     }
 
     private void saveAndTest() {

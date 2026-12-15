@@ -98,12 +98,72 @@ final class Prefs {
                 .putInt("w" + id + "_tint", w.tint)
                 .putInt("w" + id + "_opacity", w.opacity)
                 .putBoolean("w" + id + "_square", w.square)
-                .apply();
+                .commit();                       // written at once: a widget's setup must survive the app being closed straight after
+        log(c, "saved widget " + id + ": " + w.ids.size() + " lights");
     }
 
     static void deleteWidget(Context c, int id) {
+        log(c, "Android removed widget " + id);
         get(c).edit().remove("w" + id + "_ids").remove("w" + id + "_names").remove("w" + id + "_cols")
                 .remove("w" + id + "_tint").remove("w" + id + "_opacity").remove("w" + id + "_square").apply();
+    }
+
+    /** The widget numbers that have a saved setup. */
+    static List<Integer> configuredIds(Context c) {
+        List<Integer> out = new ArrayList<>();
+        for (String k : get(c).getAll().keySet()) {
+            if (k.startsWith("w") && k.endsWith("_ids")) {
+                try {
+                    out.add(Integer.parseInt(k.substring(1, k.length() - 4)));
+                } catch (NumberFormatException ignored) {
+                    // not one of ours
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A widget with no setup, while a setup is saved under a number that no widget on the home screen has (the launcher
+     * gave the widget a new number): the widget takes that setup over. Returns true if it did.
+     */
+    static boolean adoptOrphan(Context c, int id, int[] live) {
+        List<Integer> orphans = new ArrayList<>();
+        for (int other : configuredIds(c)) {
+            boolean alive = false;
+            for (int l : live) {
+                alive |= l == other;
+            }
+            if (!alive && widget(c, other).ids.size() > 0) {
+                orphans.add(other);
+            }
+        }
+        if (orphans.size() != 1) {
+            log(c, "widget " + id + " has no setup; saved setups: " + configuredIds(c) + ", on screen: " + java.util.Arrays.toString(live));
+            return false;
+        }
+        int from = orphans.get(0);
+        saveWidget(c, id, widget(c, from));
+        get(c).edit().remove("w" + from + "_ids").remove("w" + from + "_names").remove("w" + from + "_cols")
+                .remove("w" + from + "_tint").remove("w" + from + "_opacity").remove("w" + from + "_square").commit();
+        log(c, "widget " + id + " took over the setup saved for widget " + from);
+        return true;
+    }
+
+    // ------------------------------------------------------------ a short log, shown in the app
+
+    static synchronized void log(Context c, String line) {
+        String t = new java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.UK).format(new java.util.Date());
+        String all = get(c).getString("log", "");
+        all = t + "  " + line + "\n" + all;
+        if (all.length() > 6000) {
+            all = all.substring(0, 6000);
+        }
+        get(c).edit().putString("log", all).commit();
+    }
+
+    static String log(Context c) {
+        return get(c).getString("log", "");
     }
 
     // ------------------------------------------------------------ last known states

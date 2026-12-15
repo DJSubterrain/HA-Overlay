@@ -31,6 +31,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context c, AppWidgetManager mgr, int[] ids) {
+        Prefs.log(c, "update for widgets " + java.util.Arrays.toString(ids));
         for (int id : ids) {
             render(c, mgr, id);
         }
@@ -65,6 +66,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
         if (entity == null) {
             return;
         }
+        Prefs.log(c, "tap: " + entity);
         final Context app = c.getApplicationContext();
         final PendingResult pending = goAsync();
         new Thread(() -> {
@@ -128,6 +130,9 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     static void render(Context c, AppWidgetManager mgr, int wid) {
         Prefs.Widget w = Prefs.widget(c, wid);
+        if (w.ids.isEmpty() && Prefs.adoptOrphan(c, wid, allIds(c))) {
+            w = Prefs.widget(c, wid);
+        }
         String pkg = c.getPackageName();
         RemoteViews root = new RemoteViews(pkg, R.layout.widget_root);
         root.removeAllViews(R.id.rows);
