@@ -1,0 +1,227 @@
+package com.djsubterrain.haoverlay;
+
+import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.content.Intent;
+import android.os.Bundle;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Setting up one Glass lights widget: which lights (in the order you tick them), how many a row, and the glass. */
+public class ConfigActivity extends Activity {
+    private int wid = AppWidgetManager.INVALID_APPWIDGET_ID;
+    private Prefs.Widget w;
+    private final List<String> chosen = new ArrayList<>();
+    private final Map<String, String> names = new HashMap<>();
+    private LinearLayout col;
+    private LinearLayout list;
+    private TextView order;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Intent in = getIntent();
+        if (in != null) {
+            wid = in.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        }
+        setResult(RESULT_CANCELED, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid));
+        if (wid == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish();
+            return;
+        }
+        w = Prefs.widget(this, wid);
+        chosen.addAll(w.ids);
+        for (int i = 0; i < w.ids.size(); i++) {
+            names.put(w.ids.get(i), w.names.get(i));
+        }
+        if (chosen.isEmpty()) {
+            preselectOverlayControls();
+        }
+        build();
+    }
+
+    /** A new widget starts with the lights and switches from the desktop app's quick controls, if they were imported. */
+    private void preselectOverlayControls() {
+        try {
+            JSONArray a = new JSONArray(Prefs.get(this).getString(Prefs.K_OVERLAY_CONTROLS, "[]"));
+            for (int i = 0; i < a.length() && chosen.size() < 4; i++) {
+                JSONObject o = a.getJSONObject(i);
+                chosen.add(o.getString("entity_id"));
+                names.put(o.getString("entity_id"), o.optString("name", ""));
+            }
+        } catch (Exception ignored) {
+            // nothing imported
+        }
+    }
+
+    private void build() {
+        col = Ui.page(this);
+        Ui.heading(this, col, "Glass lights");
+        if (!Prefs.ready(this)) {
+            Ui.note(this, col, "First, where is your Home Assistant?");
+            Ui.Connection conn = new Ui.Connection(this, col);
+            Ui.button(this, col, "Save and load my lights", () -> {
+                conn.save(this);
+                build();
+            });
+            return;
+        }
+
+        Ui.heading(this, col, "Lights and switches");
+        order = Ui.note(this, col, "");
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        col.addView(list);
+        TextView loading = Ui.note(this, list, "Loading from Home Assistant…");
+        new Thread(() -> {
+            try {
+                List<String[]> all = Ha.switchables(this);
+                runOnUiThread(() -> fill(all));
+            } catch (Exception e) {
+                runOnUiThread(() -> loading.setText("Could not load your lights: " + e.getMessage()
+                        + "\nCheck the address and token in the HA Overlay app."));
+            }
+        }).start();
+
+        Ui.heading(this, col, "Layout");
+        RadioGroup cols = new RadioGroup(this);
+        String[] colNames = {"All in one row (up to 4)", "1 a row", "2 a row", "3 a row", "4 a row"};
+        for (int i = 0; i < colNames.length; i++) {
+            RadioButton r = new RadioButton(this);
+            r.setText(colNames[i]);
+            r.setId(100 + i);
+            cols.addView(r);
+        }
+        cols.check(100 + Math.max(0, Math.min(4, w.cols)));
+        cols.setOnCheckedChangeListener((g, id) -> w.cols = id - 100);
+        col.addView(cols);
+
+        Ui.heading(this, col, "Glass");
+        RadioGroup tint = new RadioGroup(this);
+        RadioButton clear = new RadioButton(this);
+        clear.setText("Clear glass (white tint)");
+        clear.setId(200);
+        RadioButton smoke = new RadioButton(this);
+        smoke.setText("Smoked glass (dark tint)");
+        smoke.setId(201);
+        tint.addView(clear);
+        tint.addView(smoke);
+        tint.check(w.tint == Prefs.TINT_SMOKE ? 201 : 200);
+        tint.setOnCheckedChangeListener((g, id) -> w.tint = id == 201 ? Prefs.TINT_SMOKE : Prefs.TINT_LIGHT);
+        col.addView(tint);
+
+        TextView strength = Ui.note(this, col, "");
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(85);
+        bar.setProgress(Math.max(0, w.opacity - 5));
+        strength.setText("Tint strength: " + w.opacity + "%");
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean user) {
+                w.opacity = p + 5;
+                strength.setText("Tint strength: " + w.opacity + "%");
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) { }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        col.addView(bar);
+
+        Ui.button(this, col, "Save", this::save);
+        showOrder();
+    }
+
+    private void fill(List<String[]> all) {
+        list.removeAllViews();
+        if (all.isEmpty()) {
+            Ui.note(this, list, "Home Assistant has no lights or switches to show.");
+            return;
+        }
+        // the ones already chosen first, in their order, then the rest by name
+        List<String[]> sorted = new ArrayList<>();
+        for (String id : chosen) {
+            for (String[] e : all) {
+                if (e[0].equals(id)) {
+                    sorted.add(e);
+                }
+            }
+        }
+        for (String[] e : all) {
+            if (!chosen.contains(e[0])) {
+                sorted.add(e);
+            }
+        }
+        for (String[] e : sorted) {
+            if (!names.containsKey(e[0]) || names.get(e[0]) == null || names.get(e[0]).isEmpty()) {
+                names.put(e[0], "");
+            }
+            Prefs.putState(this, e[0], e[2], e[1]);
+            CheckBox cb = new CheckBox(this);
+            cb.setText(e[1] + "\n" + e[0]);
+            cb.setChecked(chosen.contains(e[0]));
+            cb.setOnCheckedChangeListener((v, on) -> {
+                chosen.remove(e[0]);
+                if (on) {
+                    chosen.add(e[0]);
+                }
+                showOrder();
+            });
+            list.addView(cb);
+        }
+    }
+
+    private void showOrder() {
+        if (order == null) {
+            return;
+        }
+        if (chosen.isEmpty()) {
+            order.setText("Tick the ones you want, in the order they should appear.");
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Order: ");
+        for (int i = 0; i < chosen.size(); i++) {
+            String n = names.get(chosen.get(i));
+            if (n == null || n.isEmpty()) {
+                n = Prefs.friendly(this, chosen.get(i));
+            }
+            sb.append(i == 0 ? "" : ", ").append(n == null ? chosen.get(i) : n);
+        }
+        order.setText(sb);
+    }
+
+    private void save() {
+        if (chosen.isEmpty()) {
+            Toast.makeText(this, "Tick at least one light or switch.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        w.ids.clear();
+        w.names.clear();
+        for (String id : chosen) {
+            w.ids.add(id);
+            String n = names.get(id);
+            w.names.add(n == null ? "" : n);
+        }
+        Prefs.saveWidget(this, wid, w);
+        GlassLightsWidget.render(this, AppWidgetManager.getInstance(this), wid);
+        RefreshJob.schedule(this);
+        GlassLightsWidget.refreshAsync(this, null);
+        setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid));
+        finish();
+    }
+}

@@ -70,3 +70,74 @@ jobs:
             dist/*.deb
             dist/latest*.yml
             dist/*.blockmap
+
+  # The phone app (android/): one APK, signed with a fixed key from secrets so each version installs over the last.
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Load the signing key (if the secrets are set)
+        env:
+          KEYSTORE_B64: ${{ secrets.HAO_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::No HAO_KEYSTORE_B64 secret: this APK is signed with a throwaway key, so a later build will not install over it."
+          else
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hao.keystore"
+            echo "HAO_KEYSTORE=$RUNNER_TEMP/hao.keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the APK
+        env:
+          HAO_KEYSTORE_PASSWORD: ${{ secrets.HAO_KEYSTORE_PASSWORD }}
+          HAO_KEY_ALIAS: ${{ secrets.HAO_KEY_ALIAS }}
+          HAO_KEY_PASSWORD: ${{ secrets.HAO_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Name the APK after the version
+        run: |
+          VERSION=$(node -p "require('../package.json').version")
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/HA-Overlay-${VERSION}-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HA-Overlay-Android
+          path: android/dist/*.apk
+          if-no-files-found: error
+
+      # the newest APK also goes on a one-commit branch, so it can be fetched with git
+      - name: Keep the APK on the android-builds branch
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p /tmp/apk && cp dist/*.apk /tmp/apk/
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "build"
+          git config user.email "build@users.noreply.github.com"
+          git checkout --orphan android-builds-tmp
+          git rm -rf . -q
+          cp /tmp/apk/*.apk .
+          git add ./*.apk
+          git commit -q -m "APK $(ls *.apk)"
+          git push -f origin android-builds-tmp:android-builds
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/dist/*.apk

@@ -59,6 +59,15 @@ The app isn't code-signed, so the first launch needs one extra step:
 - **macOS:** open the app once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
 - **Linux (AppImage):** make it executable (`chmod +x HA-Overlay-*.AppImage`) and run it.
 
+## Phone app (Android)
+
+A small companion app, `HA-Overlay-<version>-android.apk` on the release page, that adds **home screen widgets** – they work in any launcher (Pixel, Nova, Pinnacle…).
+
+- **Glass lights**: any number of Home Assistant lights, switches, fans or toggle helpers as glass buttons with no background of their own, so your wallpaper shows between them. A button glows amber while its light is on; tap to switch. One row (a 4 × 1 widget) or a grid, clear or smoked glass, and the tint strength you like.
+- Uses your home address, and your remote address (Home Assistant Cloud or other https) when you're out – the same as the desktop app.
+- **Import from the desktop app**: in HA Overlay on your computer, *Settings › Export*, then *Import settings…* in the phone app. The addresses come across, the token too if you ticked it, and your quick-control lights and switches are ticked for the first widget. Or type the address and a long-lived access token (Home Assistant › your profile › Security).
+- The widget changes as soon as you tap it. Changes made elsewhere (a wall switch, Alexa) show when Android next refreshes widgets – about every 15 minutes – or when you open the app.
+
 ## Setup
 
 1. Start the app. Settings opens the first time.
