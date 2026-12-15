@@ -20,6 +20,7 @@ const INVOKE = new Set([
   'webrtc:getConfig', 'camera:snapshot', 'control:action', 'settings:get', 'settings:entities',
   'settings:save', 'settings:position', 'settings:tryHotkey', 'settings:iconFor', 'update:check', 'chime:list', 'chime:data', 'chime:add',
   'timers:sources', 'settings:timerPosition', 'media:addWallpaper', 'media:wallpaperData',
+  'media:libraryAvailable', 'media:library', 'media:libraryImage', 'media:playItem',
   'alerts:test', 'alerts:phones', 'settings:dndState', 'alerts:computerName', 'history:list', 'history:image', 'history:remove', 'history:clear',
 ]);
 

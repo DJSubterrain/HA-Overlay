@@ -20,11 +20,12 @@ $('next').innerHTML = icon('next');
 $('shuffle').innerHTML = icon('shuffle');
 $('close').innerHTML = icon('close');
 $('power').innerHTML = icon('power');
+$('lib').innerHTML = icon('library');
 $('artPh').innerHTML = icon('media');
 $('shuffle').classList.add('toggle');
 $('repeat').classList.add('toggle');
 
-api.on('media:render', (d) => { view = d; render(); });
+api.on('media:render', (d) => { view = d; render(); checkLibrary(); });
 api.on('media:art', ({ url, data }) => { artData.set(url, data); render(); });
 
 const current = () => view.players.find((p) => p.entity_id === view.selected) || view.players[0];
@@ -273,7 +274,7 @@ $('vol').addEventListener('change', () => {
 // Scroll anywhere on the panel to change the volume.
 card.addEventListener('wheel', (e) => {
   const p = current();
-  if (!p || !p.can.volume || e.target.closest('select')) return;
+  if (!p || !p.can.volume || e.target.closest('select, .lib')) return;
   e.preventDefault();
   const v = Math.max(0, Math.min(100, Number($('vol').value) + (e.deltaY < 0 ? 5 : -5)));
   $('vol').value = v;
@@ -292,7 +293,7 @@ document.addEventListener('keydown', (e) => {
 
 let drag = null;
 card.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || e.target.closest('button,input,select')) return;
+  if (e.button !== 0 || e.target.closest('button,input,select,.lib-list')) return;
   drag = { x: e.screenX, y: e.screenY, moved: false, id: e.pointerId };
   card.setPointerCapture(e.pointerId);
   api.send('media:dragStart');
@@ -324,3 +325,86 @@ function reportSize() {
   api.send('media:size', { w: Math.ceil(r.width), h: Math.ceil(r.height) });
 }
 new ResizeObserver(reportSize).observe(card);
+
+
+// ---------------------------------------------------------------------------- Music Assistant library
+
+// Playlists, albums, radio and favourites of a Music Assistant player; tap one to play it.
+const LIB_KINDS = [['favorites', 'Favourites'], ['playlist', 'Playlists'], ['album', 'Albums'], ['radio', 'Radio']];
+let libOpen = false;
+let libKind = 'favorites';
+let libFor = '';
+let libReq = 0;
+const libPics = new Map();
+
+async function checkLibrary() {
+  const p = current();
+  const id = p ? p.entity_id : '';
+  if (id === libFor) return;
+  libFor = id;
+  let ok = false;
+  try { ok = id ? await api.invoke('media:libraryAvailable', id) : false; } catch {}
+  if (libFor !== id) return;
+  $('lib').classList.toggle('hidden', !ok);
+  if (!ok && libOpen) toggleLibrary(false);
+}
+
+function toggleLibrary(open = !libOpen) {
+  libOpen = open;
+  $('libView').classList.toggle('hidden', !open);
+  $('lib').classList.toggle('on', open);
+  card.classList.toggle('lib-open', open);
+  if (open) { renderLibTabs(); loadLibrary(); }
+  reportSize();
+}
+
+function renderLibTabs() {
+  $('libTabs').innerHTML = '';
+  for (const [k, label] of LIB_KINDS) {
+    const b = document.createElement('button');
+    b.className = 'lib-tab' + (k === libKind ? ' on' : '');
+    b.textContent = label;
+    b.onclick = () => { libKind = k; renderLibTabs(); loadLibrary(); };
+    $('libTabs').appendChild(b);
+  }
+}
+
+async function loadLibrary() {
+  const req = ++libReq;
+  const list = $('libList');
+  list.innerHTML = '<div class="lib-empty">Loading…</div>';
+  let items = [];
+  try {
+    items = await api.invoke('media:library', { kind: libKind, search: $('libSearch').value.trim() });
+  } catch (e) {
+    if (req === libReq) list.innerHTML = `<div class="lib-empty">${escapeHtml(String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))}</div>`;
+    return;
+  }
+  if (req !== libReq) return;
+  list.innerHTML = items.length ? '' : '<div class="lib-empty">Nothing here yet.</div>';
+  for (const it of items) {
+    const row = document.createElement('button');
+    row.className = 'lib-item';
+    row.innerHTML = `<span class="lib-art">${icon('media')}</span><span class="lib-txt"><span class="lib-name">${escapeHtml(it.name)}</span><span class="lib-sub">${escapeHtml(it.sub)}</span></span>`;
+    row.title = 'Play ' + it.name;
+    row.onclick = async () => {
+      const p = current();
+      if (!p) return;
+      row.classList.add('busy');
+      try { await api.invoke('media:playItem', { entity_id: p.entity_id, uri: it.uri, media_type: it.media_type }); toggleLibrary(false); } catch {}
+      row.classList.remove('busy');
+    };
+    if (it.image) {
+      const art = row.querySelector('.lib-art');
+      const set = (d) => { if (d) { art.style.backgroundImage = `url("${d}")`; art.innerHTML = ''; } };
+      if (libPics.has(it.image)) set(libPics.get(it.image));
+      else api.invoke('media:libraryImage', it.image).then((d) => { libPics.set(it.image, d); set(d); });
+    }
+    list.appendChild(row);
+  }
+  reportSize();
+}
+
+$('lib').onclick = () => toggleLibrary();
+let libSearchTimer = null;
+$('libSearch').addEventListener('input', () => { clearTimeout(libSearchTimer); libSearchTimer = setTimeout(loadLibrary, 350); });

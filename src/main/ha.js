@@ -281,7 +281,9 @@ class HaClient extends EventEmitter {
     if (!url || typeof url !== 'string') throw new Error('no picture');
     const own = url.startsWith('/') || url.startsWith(this.base + '/');
     const full = url.startsWith('/') ? this.base + url : url;
-    if (!own && !/^https:\/\//i.test(full)) throw new Error('picture not on Home Assistant');
+    // Elsewhere: https, or plain http on the home network (Music Assistant serves its artwork that way).
+    const local = /^http:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[a-z0-9-]+\.local(:|\/))/i.test(full);
+    if (!own && !/^https:\/\//i.test(full) && !local) throw new Error('picture not on Home Assistant');
     const res = await fetch(full, {
       headers: own ? { Authorization: `Bearer ${this.token}` } : {},
       signal: AbortSignal.timeout(15000),

@@ -6,6 +6,9 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
 - Live video through Home Assistant's WebRTC (falls back to a refreshing still if a camera doesn't support it). Each camera can also be set to **pictures only**, and the "live view unavailable" message can be turned off
 - **Up to 4 cameras**, each with its own trigger (a doorbell press, or a motion sensor turning on); switch between them with ‹ › in the overlay
 - **Quick controls**: add lights, switches, fans, scenes, scripts, buttons, locks, covers, media players and sensors; choose 1–6 columns; drag to reorder; rename
+  - **Thermostats** get **+ / −** buttons (or scroll over them) to change the temperature
+  - **Sensor tiles** read naturally: dates count down (*Today*, *Tomorrow*, *Thursday*, *in 12 days* – handy for bin day), times show as *5 min ago* / *in 2 h*, doors and windows say *Open* / *Closed*
+  - **Pages**: split your buttons across tabs (e.g. *Home*, *Heating*); scroll over the tabs to flip between them
   - lights show their colour and brightness; **scroll over a light to dim or brighten it**
   - locks need a second tap, so a stray click can't unlock the door
 - **Global shortcuts** for each view – camera alone, camera with quick controls (default `Ctrl+Alt+D`, `⌘⌥D` on a Mac), quick controls alone, and the media player – press again to close
@@ -29,6 +32,8 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
   - accent colour: the same as the app, taken from the album art, or any colour you choose
   - if a player doesn't send album art, the cover can be looked up online (Apple's iTunes search – only the artist, title and album are sent; can be turned off)
   - background: the blurred album art, the album art itself, or your own picture, with zoom and opacity
+  - **Music Assistant** players get a library button: play your favourites, playlists, albums and radio stations, with search
+  - optional **“now playing”** notification with the album art when the track changes
 - **Updates itself** from GitHub Releases (Windows installer and Linux AppImage; on macOS and the portable, zip and .deb builds it tells you about new versions and opens the download page); checks every hour to once a week – you choose in Settings › About – and shows a notification when a new version is out
 - Six frame designs (none, minimal, accent, glow, gradient, bezel) and a drop shadow, all in your accent colour
 

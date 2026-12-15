@@ -316,3 +316,8 @@ pre.code { margin: 0; background: #0b0e13; border: 1px solid var(--line); border
 .need-t b { color: var(--text); }
 .need ol { margin: 8px 0 10px; padding-left: 20px; color: var(--muted); line-height: 1.5; font-size: 13px; }
 .need ol b { color: var(--text); font-weight: 600; }
+
+/* Pages of quick controls */
+.page-pill { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); border-radius: 10px; padding: 2px 4px 2px 2px; }
+.page-pill input { border: 0; background: transparent; width: auto; min-width: 0; padding: 4px 6px; }
+.page-sel { max-width: 120px; padding: 4px 6px; font-size: 12px; }

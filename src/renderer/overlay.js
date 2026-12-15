@@ -63,6 +63,10 @@ api.on('overlay:show', (m) => {
   $('hint').classList.toggle('hidden', !m.hotkeyHint);
   grid.classList.toggle('hidden', !m.showControls);
   grid.style.gridTemplateColumns = `repeat(${m.columns}, minmax(0, 1fr))`;
+  grid.classList.toggle('wide-thermo', m.columns >= 3);
+  pages = m.showControls && Array.isArray(m.pages) ? m.pages : [];
+  if (!pages.includes(page)) page = pages[0] || '';
+  renderTabs();
   if (m.showControls) renderControls(m.controls);
 
   $('countdown').classList.toggle('hidden', !(m.seconds > 0));
@@ -266,8 +270,34 @@ function cleanErr(e) {
 
 // --------------------------------------------------------------------------- quick controls
 
-function renderControls(list) {
-  controlsData = list;
+// Pages of tiles: tabs above the grid when there's more than one.
+let pages = [];
+let page = '';
+function renderTabs() {
+  const tabs = $('tabs');
+  tabs.classList.toggle('hidden', pages.length < 2);
+  tabs.innerHTML = '';
+  for (const p of pages) {
+    const b = document.createElement('button');
+    b.className = 'tab' + (p === page ? ' on' : '');
+    b.textContent = p;
+    b.onclick = () => { page = p; renderTabs(); renderControls(controlsData); };
+    tabs.appendChild(b);
+  }
+}
+// Scroll over the tabs to flip pages.
+$('tabs').addEventListener('wheel', (e) => {
+  if (pages.length < 2) return;
+  e.preventDefault();
+  const i = pages.indexOf(page);
+  page = pages[(i + (e.deltaY > 0 ? 1 : -1) + pages.length) % pages.length];
+  renderTabs();
+  renderControls(controlsData);
+}, { passive: false });
+
+function renderControls(all) {
+  controlsData = all;
+  const list = pages.length > 1 ? all.filter((c) => c.page === page) : all;
   const keep = new Set(list.map((c) => c.entity_id));
   for (const [id, el] of tiles) if (!keep.has(id)) { el.remove(); tiles.delete(id); }
   list.forEach((c, i) => {
@@ -275,7 +305,12 @@ function renderControls(list) {
     if (!el) {
       el = document.createElement('button');
       el.className = 'tile';
-      el.innerHTML = '<div class="ic"></div><div><div class="name"></div><div class="st"></div></div><div class="lvl"></div>';
+      el.innerHTML = '<div class="ic"></div><div><div class="name"></div><div class="st"></div></div><div class="lvl"></div>'
+        + '<div class="adj"><span class="arrow" data-d="1" title="Warmer">+</span><span class="arrow" data-d="-1" title="Cooler">−</span></div>';
+      el.querySelectorAll('.arrow').forEach((ar) => ar.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        nudgeTemp(c.entity_id, el, Number(ar.dataset.d));
+      }));
       el.addEventListener('click', () => tap(c.entity_id, el));
       el.addEventListener('wheel', (e) => wheel(c.entity_id, el, e), { passive: false });
       tiles.set(c.entity_id, el);
@@ -286,6 +321,9 @@ function renderControls(list) {
 }
 
 function paint(el, c) {
+  const thermo = c.kind === 'climate' && c.climate && c.climate.target != null;
+  el.classList.toggle('thermo', thermo);
+  el.classList.toggle('heating', !!(c.climate && c.climate.heating));
   el.classList.toggle('on', c.active);
   el.classList.toggle('read', c.kind === 'read');
   el.classList.toggle('unavailable', c.unavailable);
@@ -295,14 +333,14 @@ function paint(el, c) {
   if (!el.classList.contains('confirm')) el.querySelector('.st').textContent = c.text;
   const lvl = el.querySelector('.lvl');
   lvl.style.width = c.domain === 'light' && c.active && c.brightness != null ? c.brightness + '%' : '0';
-  el.title = `${c.name} – ${c.text}` + (c.domain === 'light' ? '\nScroll to dim or brighten' : '');
+  el.title = `${c.name} – ${c.text}` + (c.domain === 'light' ? '\nScroll to dim or brighten' : thermo ? '\n+ / − or scroll to change the temperature' : '');
 }
 
 const confirmTimers = new Map();
 
 async function tap(id, el) {
   const c = controlsData.find((x) => x.entity_id === id);
-  if (!c || c.kind === 'read' || c.unavailable) return;
+  if (!c || c.kind === 'read' || c.kind === 'climate' || c.unavailable) return;
 
   // Locks need a second tap, so a stray click can't unlock the door.
   if (c.kind === 'lock' && !el.classList.contains('confirm')) {
@@ -331,10 +369,40 @@ async function tap(id, el) {
   }
 }
 
-// Scroll over a light to dim/brighten it (10% steps, sent in short bursts).
+// Thermostat arrows: shown at once on the tile, sent after a short pause so several clicks
+// become one change.
+const pendingTemp = new Map();
+function nudgeTemp(id, el, dir) {
+  const c = controlsData.find((x) => x.entity_id === id);
+  if (!c || !c.climate || c.climate.target == null || c.unavailable) return;
+  const p = pendingTemp.get(id) || { target: c.climate.target, timer: null };
+  const step = c.climate.step || 0.5;
+  let t = Math.round((p.target + dir * step) / step) * step;
+  if (typeof c.climate.min === 'number') t = Math.max(c.climate.min, t);
+  if (typeof c.climate.max === 'number') t = Math.min(c.climate.max, t);
+  p.target = Math.round(t * 10) / 10;
+  el.querySelector('.st').textContent = `Set to ${p.target}°…`;
+  clearTimeout(p.timer);
+  p.timer = setTimeout(async () => {
+    pendingTemp.delete(id);
+    el.classList.add('busy');
+    try { await api.invoke('control:action', { entity_id: id, op: 'settemp', value: p.target }); } catch {
+      el.classList.add('error');
+      setTimeout(() => el.classList.remove('error'), 1500);
+    } finally { el.classList.remove('busy'); }
+  }, 600);
+  pendingTemp.set(id, p);
+}
+
+// Scroll over a light to dim/brighten it (10% steps, sent in short bursts); over a thermostat to change it.
 const pendingWheel = new Map();
 function wheel(id, el, e) {
   const c = controlsData.find((x) => x.entity_id === id);
+  if (c && c.climate && c.climate.target != null && !c.unavailable) {
+    e.preventDefault();
+    nudgeTemp(id, el, e.deltaY < 0 ? 1 : -1);
+    return;
+  }
   if (!c || c.domain !== 'light' || c.unavailable) return;
   e.preventDefault();
   const p = pendingWheel.get(id) || { steps: 0, timer: null };

@@ -83,6 +83,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setupTimers();
   setupMedia();
   setupControlsWindow();
+  setupPages();
   setupNotifications();
   setupHistory();
 
@@ -398,11 +399,14 @@ function renderControls() {
       <input value="${esc(c.name)}" placeholder="${esc(e ? e.name : c.entity_id)}" maxlength="40" title="Name on the button">
       <span class="eid" title="${esc(c.entity_id)}">${esc(c.entity_id)}</span>
       <span class="acts">
+        ${S.controlPages.length > 1 ? `<select class="page-sel" title="Page">${S.controlPages.map((p) => `<option${p === (c.page || S.controlPages[0]) ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>` : ''}
         <button class="mini" data-a="up" title="Move up">${svgIcon(UI_ICONS.up)}</button>
         <button class="mini" data-a="down" title="Move down">${svgIcon(UI_ICONS.down)}</button>
         <button class="mini del" data-a="del" title="Remove">${svgIcon(UI_ICONS.del)}</button>
       </span>`;
     row.querySelector('input').addEventListener('input', (ev) => { c.name = ev.target.value; renderPreview(); markDirty(); });
+    const ps = row.querySelector('.page-sel');
+    if (ps) ps.addEventListener('change', () => { c.page = ps.value; renderPreview(); markDirty(); });
     row.querySelectorAll('.mini').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a;
       if (a === 'del') S.controls.splice(i, 1);
@@ -471,19 +475,39 @@ function renderResults() {
 function renderPreview() {
   const box = $('preview');
   box.style.gridTemplateColumns = `repeat(${S.controlsColumns}, minmax(0, 1fr))`;
+  box.classList.toggle('wide-thermo', S.controlsColumns >= 3);
   box.style.gridAutoRows = '76px';
   box.innerHTML = '';
   if (!S.controls.length) {
     box.innerHTML = '<div class="note" style="grid-column:1/-1;padding:10px">Your buttons will appear here.</div>';
     return;
   }
-  for (const c of S.controls) {
+  // With pages: show one page's buttons, with the tabs above.
+  const pages = S.controlPages.length > 1 ? S.controlPages : [];
+  const shown = pages.length ? S.controls.filter((c) => (c.page || pages[0]) === previewPage()) : S.controls;
+  if (pages.length) {
+    const tabs = document.createElement('div');
+    tabs.className = 'tabs';
+    tabs.style.gridColumn = '1 / -1';
+    tabs.style.padding = '0';
+    for (const p of pages) {
+      const b = document.createElement('button');
+      b.className = 'tab' + (p === previewPage() ? ' on' : '');
+      b.textContent = p;
+      b.onclick = () => { prevPage = p; renderPreview(); };
+      tabs.appendChild(b);
+    }
+    box.appendChild(tabs);
+  }
+  for (const c of shown) {
     const e = entityMap.get(c.entity_id);
-    const on = e && ['on', 'open', 'playing', 'unlocked'].includes(e.state);
+    const on = e && ['on', 'open', 'playing', 'unlocked', 'heat', 'cool', 'heat_cool', 'auto', 'home'].includes(e.state);
+    const thermo = c.entity_id.startsWith('climate.');
     const t = document.createElement('div');
-    t.className = 'tile' + (on ? ' on' : '');
+    t.className = 'tile' + (on ? ' on' : '') + (thermo ? ' thermo' : '');
     t.innerHTML = `<div class="ic">${svgIcon(iconPathFor(c.entity_id))}</div>
-      <div><div class="name">${esc(c.name || (e ? e.name : c.entity_id))}</div><div class="st">${esc(e ? cap(e.state) : '')}</div></div>`;
+      <div><div class="name">${esc(c.name || (e ? e.name : c.entity_id))}</div><div class="st">${esc(e ? cap(e.state) : '')}</div></div>
+      ${thermo ? '<div class="adj"><span class="arrow">+</span><span class="arrow">−</span></div>' : ''}`;
     box.appendChild(t);
   }
 }
@@ -1388,6 +1412,56 @@ async function renderHistory() {
   }
 }
 
+// --------------------------------------------------------------------------- pages of quick controls
+
+let prevPage = '';
+const previewPage = () => (S.controlPages.includes(prevPage) ? prevPage : S.controlPages[0]);
+
+function setupPages() {
+  if (!Array.isArray(S.controlPages) || !S.controlPages.length) S.controlPages = ['Home'];
+  $('addPage').onclick = () => {
+    if (S.controlPages.length >= 8) return;
+    let n = S.controlPages.length + 1;
+    while (S.controlPages.includes('Page ' + n)) n++;
+    S.controlPages.push('Page ' + n);
+    renderPages();
+    renderControls();
+    markDirty();
+  };
+  renderPages();
+}
+
+function renderPages() {
+  const box = $('pagesBox');
+  box.innerHTML = '';
+  S.controlPages.forEach((p, i) => {
+    const wrap = document.createElement('span');
+    wrap.className = 'page-pill';
+    wrap.innerHTML = `<input value="${esc(p)}" maxlength="30" aria-label="Page name" size="${Math.max(4, p.length)}">${S.controlPages.length > 1 ? `<button class="mini del" title="Remove this page (its buttons move to the first page)">${svgIcon(UI_ICONS.del)}</button>` : ''}`;
+    const inp = wrap.querySelector('input');
+    inp.addEventListener('change', () => {
+      const name = inp.value.trim().slice(0, 30);
+      if (!name || (name !== p && S.controlPages.includes(name))) { inp.value = p; return; }
+      for (const c of S.controls) if ((c.page || S.controlPages[0]) === p) c.page = name;
+      S.controlPages[i] = name;
+      renderPages();
+      renderControls();
+      markDirty();
+    });
+    inp.addEventListener('input', () => { inp.size = Math.max(4, inp.value.length); });
+    const del = wrap.querySelector('.del');
+    if (del) del.onclick = () => {
+      S.controlPages.splice(i, 1);
+      for (const c of S.controls) if (c.page === p) c.page = S.controlPages[0];
+      renderPages();
+      renderControls();
+      markDirty();
+    };
+    box.appendChild(wrap);
+  });
+  $('addPage').classList.toggle('hidden', S.controlPages.length >= 8);
+}
+
 // --------------------------------------------------------------------------- quick controls window
 
 function setupControlsWindow() {
@@ -1423,6 +1497,8 @@ function setupMedia() {
   };
   $('mediaCloseOnBlur').checked = S.media.closeOnBlur !== false;
   $('mediaCloseOnBlur').onchange = (e) => { S.media.closeOnBlur = e.target.checked; markDirty(); };
+  $('mediaToast').checked = !!S.media.toast;
+  $('mediaToast').onchange = (e) => { S.media.toast = e.target.checked; markDirty(); };
   $('mediaCorner').onclick = () => {
     S.media.placement = { displayId: null, x: -1, y: -1 };
     renderMediaPos();

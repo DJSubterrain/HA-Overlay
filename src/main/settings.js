@@ -28,6 +28,8 @@ const DEFAULTS = {
 
   controls: [],          // [{ entity_id, name, icon }]
   controlsColumns: 4,
+  // Pages of quick controls: names in order; each control's page is one of these (none = the first).
+  controlPages: ['Home'],
   // Quick controls in the camera's window ('together') or in a window of their own ('separate'),
   // which has its own window title and position. -1/-1 = next to the camera.
   controlsWindow: 'together',
@@ -87,6 +89,7 @@ const DEFAULTS = {
     accent: '',           // '' = the app's accent, 'art' = taken from the album art, or '#rrggbb'
     hotkey: '',           // its own shortcut, e.g. 'CommandOrControl+Alt+M'
     closeOnBlur: true,    // hide when you click somewhere else
+    toast: false,         // a desktop notification when the track changes
     coverLookup: 'missing', // look up cover art online: 'missing' (when the player has none), 'always' or 'off'
     // Background: 'blur' = blurred album art, 'art' = the cover art, 'picture' = your own picture
     // (copied into the app's folder). Zoom and opacity apply to 'art' and 'picture'.

@@ -101,6 +101,10 @@
         <span class="lbl">Columns</span>
         <div id="cols" class="seg"></div>
       </div>
+      <div class="row">
+        <span class="lbl">Pages<small>Several pages show as tabs above the buttons. Pick each button's page in the list below.</small></span>
+        <div class="inline wrap"><div id="pagesBox" class="inline wrap"></div><button id="addPage" class="btn">+ Add page</button></div>
+      </div>
       <label class="row">
         <span class="lbl">Window<small>In their own window they get their own title (for window rules) and can be dragged by the header</small></span>
         <select id="controlsWindow">
@@ -324,6 +328,7 @@
         <div class="inline"><button id="mediaHotkey" class="keycap"></button><span id="mediaHotkeyMsg" class="note"></span></div>
       </div>
       <label class="row switch-row"><span class="lbl">Close when I click somewhere else</span><input id="mediaCloseOnBlur" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Show “now playing” when the track changes<small>A small notification with the album art, for the players above. Not while the player's open or during Do not disturb.</small></span><input id="mediaToast" type="checkbox" class="switch"></label>
       <div class="row">
         <span class="lbl">Position<small>Drag the player to move it; it opens there next time</small></span>
         <div class="inline"><span id="mediaPos" class="note"></span><button id="mediaCorner" class="btn">Reset to corner</button><button id="mediaTry" class="btn primary">Show player</button></div>

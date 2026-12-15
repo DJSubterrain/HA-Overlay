@@ -156,3 +156,23 @@ body { padding: 30px; }
 /* Separate quick controls window: drag it by the header. */
 .ctrl-head.draggable { cursor: grab; }
 .ctrl-head.draggable:active { cursor: grabbing; }
+
+/* Page tabs above the tiles (36px, matches TABS_H in main.js) */
+.tabs { flex: none; height: 36px; box-sizing: border-box; display: flex; gap: 4px; padding: 6px 10px 0; overflow-x: auto; scrollbar-width: none; }
+.tabs.hidden { display: none; }
+.tab { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.tab:hover { background: rgba(255,255,255,.06); color: var(--text); }
+.tab.on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); }
+.cam + .ctrl-head.hidden + .tabs:not(.hidden) { border-top: 1px solid var(--line); }
+.tabs:not(.hidden) + .grid { border-top: 0 !important; }
+
+/* Thermostat tile: + / − on the right */
+.tile .adj { display: none; }
+.tile.thermo { cursor: default; padding-right: 36px; }
+.tile.thermo:active { transform: none; }
+.tile.thermo .adj { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 6px; top: 8px; bottom: 8px; }
+.tile .arrow { flex: 1; width: 26px; border-radius: 8px; display: grid; place-items: center; background: rgba(255,255,255,.07); color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer; user-select: none; }
+.tile .arrow:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.tile.thermo.on .ic { --tile-color: #ff9f43; }
+.tile.thermo.heating .ic { animation: none; box-shadow: 0 0 10px color-mix(in srgb, #ff9f43 50%, transparent); }
+.wide-thermo .tile.thermo, #preview.wide-thermo .tile.thermo { grid-column: span 2; }

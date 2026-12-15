@@ -109,3 +109,24 @@ input[type=range]:disabled { cursor: default; }
 .card.idle .progress, .card.idle .buttons, .card.idle .volume { opacity: .55; }
 /* Keep the writing readable over a bright background picture. */
 .card.has-wall .meta, .card.has-wall .t, .card.has-wall .single { text-shadow: 0 1px 3px rgba(0,0,0,.75), 0 0 10px rgba(0,0,0,.4); }
+
+/* Music Assistant library */
+#lib.on { color: var(--m); }
+.lib { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.lib-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.lib-tab { border: 0; background: rgba(255,255,255,.06); color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+.lib-tab.on { background: color-mix(in srgb, var(--m) 28%, transparent); color: var(--text); }
+.lib-search { background: rgba(255,255,255,.06); border: 1px solid var(--line-2); border-radius: 8px; color: var(--text); font: inherit; font-size: 13px; padding: 6px 10px; outline: none; }
+.lib-search:focus { border-color: var(--m); }
+.lib-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.lib-item { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 5px 6px; border-radius: 8px; cursor: pointer; font: inherit; }
+.lib-item:hover { background: rgba(255,255,255,.07); }
+.lib-item.busy { opacity: .5; }
+.lib-art { width: 40px; height: 40px; flex: none; border-radius: 6px; background: color-mix(in srgb, var(--m) 18%, #222833) center / cover no-repeat; display: grid; place-items: center; color: var(--muted); }
+.lib-art svg { width: 20px; height: 20px; }
+.lib-txt { min-width: 0; display: flex; flex-direction: column; }
+.lib-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; }
+.lib-sub::first-letter { text-transform: uppercase; }
+.lib-empty { color: var(--muted); font-size: 12px; padding: 10px 4px; }
+.card.lib-open .volume { display: none; }

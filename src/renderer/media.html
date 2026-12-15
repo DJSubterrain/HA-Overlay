@@ -17,6 +17,7 @@
     <select id="picker" title="Choose a media player"></select>
     <span id="single" class="single"></span>
     <span class="spacer"></span>
+    <button id="lib" class="ic small hidden" title="Playlists and favourites"></button>
     <button id="power" class="ic small" title="Turn on or off"></button>
     <button id="close" class="ic small" title="Close"></button>
   </header>
@@ -46,6 +47,11 @@
     <span class="t" id="volVal"></span>
   </div>
   <div class="msg hidden" id="msg"></div>
+  <div id="libView" class="lib hidden">
+    <div class="lib-tabs" id="libTabs"></div>
+    <input id="libSearch" class="lib-search" placeholder="Search…" spellcheck="false" aria-label="Search the library">
+    <div id="libList" class="lib-list"></div>
+  </div>
 </div>
 <script src="ui-icons.js"></script>
 <script src="media.js"></script>

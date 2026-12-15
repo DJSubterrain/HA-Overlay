@@ -89,11 +89,33 @@ const aspectOf = (s, i) => camOf(s, i).aspect || [3, 4];
 /** Indexes of cameras that have a camera entity set. */
 const liveCams = (s) => (s.cameras || []).map((c, i) => (c.camera ? i : -1)).filter((i) => i >= 0);
 
+const TABS_H = 36; // the page tabs above the tiles, when there's more than one page
+
+/** The page a control is on (a name from controlPages; the first when it has none or an old one). */
+function pageOf(s, c) {
+  const pages = s.controlPages && s.controlPages.length ? s.controlPages : ['Home'];
+  return pages.includes(c.page) ? c.page : pages[0];
+}
+
+/** Grid cells the tiles take: a thermostat is two wide (with 3+ columns) for its arrows. */
+function cellsFor(s, list) {
+  const cols = Math.max(1, Math.min(8, s.controlsColumns || 4));
+  return list.reduce((n, c) => n + (cols >= 3 && String(c.entity_id).startsWith('climate.') ? 2 : 1), 0);
+}
+
+/** Cells on the fullest page – the window is sized for that, so switching pages doesn't jump. */
+function tilesPerView(s) {
+  const pages = s.controlPages || [];
+  if (pages.length < 2) return cellsFor(s, s.controls);
+  return Math.max(1, ...pages.map((p) => cellsFor(s, s.controls.filter((c) => pageOf(s, c) === p))));
+}
+
 function controlsHeight(s, n) {
   if (!n) return 0;
   const cols = Math.max(1, Math.min(8, s.controlsColumns || 4));
   const rows = Math.ceil(n / cols);
-  return rows * TILE_H + (rows - 1) * TILE_GAP + GRID_PAD * 2;
+  const tabs = (s.controlPages || []).length > 1 ? TABS_H : 0;
+  return tabs + rows * TILE_H + (rows - 1) * TILE_GAP + GRID_PAD * 2;
 }
 
 /** Card rectangle (without shadow padding) for the camera area and/or controls. */
@@ -106,7 +128,7 @@ function cardRect(s, showCamera, showControls, camIndex = 0) {
   let camH = s.lockAspect && asp[0] > 0
     ? Math.round((w * asp[1]) / asp[0])
     : Math.max(160, p.height || 480);
-  const ctrlH = showControls ? controlsHeight(s, s.controls.length) + (showCamera ? 0 : CTRL_HEAD) : 0;
+  const ctrlH = showControls ? controlsHeight(s, tilesPerView(s)) + (showCamera ? 0 : CTRL_HEAD) : 0;
   let h = (showCamera ? camH : 0) + ctrlH;
   const maxH = wa.height - 2 * edge;
   if (h > maxH && showCamera) {
@@ -186,6 +208,7 @@ function startHa() {
     }
     if (settings.controls.some((c) => c.entity_id === id)) pushControls();
     if (mw.visible && mediaCfg().players.includes(id)) pushMedia();
+    if (settings.media.players.includes(id)) nowPlayingToast(id, st);
   });
   ha.start(watchList());
 }
@@ -201,8 +224,10 @@ function setStatus(s) {
 }
 
 function describeControls(s) {
-  return s.controls.map((c) => controls.describe(c, ha && ha.states[c.entity_id]));
+  return s.controls.map((c) => ({ ...controls.describe(c, ha && ha.states[c.entity_id]), page: pageOf(s, c) }));
 }
+// Countdowns and "5 min ago" on sensor tiles move on with the clock, not only when the state changes.
+setInterval(() => { if ((ov.visible && ov.showControls) || cw.visible) pushControls(); }, 60000).unref?.();
 
 function pushControls() {
   if (cw.visible) send(controlsWin, 'overlay:controls', describeControls(cw.s));
@@ -286,6 +311,7 @@ function showControlsWin(mode, s, cameraCard, hint = '') {
     send(controlsWin, 'overlay:show', {
       gen: -1, restartCamera: false, mode, showCamera: false, showControls: true, camH: 0,
       columns: Math.max(1, Math.min(8, s.controlsColumns || 4)),
+    pages: (s.controlPages || []).length > 1 ? s.controlPages : [],
       controls: describeControls(s),
       seconds: 0, accent: s.accent, pad: SHADOW,
       frame: s.frameStyle || 'minimal', shadow: s.shadowStrength || 'strong',
@@ -426,6 +452,7 @@ function showOverlay(mode, s, { showCamera, showControls, camIndex = 0, _keepCon
     showControls,
     camH: r.camH,
     columns: Math.max(1, Math.min(8, s.controlsColumns || 4)),
+    pages: (s.controlPages || []).length > 1 ? s.controlPages : [],
     controls: describeControls(s),
     title: camOf(s, camIndex).title || 'Camera',
     camIndex,
@@ -769,7 +796,7 @@ ipcMain.on('overlay:videoSize', (_e, { w, h }) => {
 
 ipcMain.handle('control:action', async (_e, { entity_id, op, value }) => {
   if (!ha || !ha.connected) throw new Error('Not connected to Home Assistant');
-  const allowed = (ov.s || settings).controls.some((c) => c.entity_id === entity_id);
+  const allowed = [ov.s, cw.s, settings].some((s) => s && s.controls.some((c) => c.entity_id === entity_id));
   if (!allowed) throw new Error('Not one of your controls');
   const a = controls.actionFor(entity_id, ha.states[entity_id], op, value);
   if (!a) return false;
@@ -1185,6 +1212,93 @@ ipcMain.on('media:size', (_e, size) => {
   placeMediaWin(mw.lastSize);
 });
 ipcMain.on('media:close', () => hideMedia());
+// "Now playing" notification when a chosen player starts a new track (optional).
+const lastTrack = new Map();
+function nowPlayingToast(id, st) {
+  const a = (st && st.attributes) || {};
+  const key = st && st.state === 'playing' && a.media_title ? `${a.media_title}|${a.media_artist || ''}` : '';
+  const before = lastTrack.get(id);
+  lastTrack.set(id, key || before || '');
+  if (!settings.media.toast || !key || before === undefined || key === before) return;
+  if (mw.visible || quiet()) return; // the player's open, or it's quiet time
+  const p = media.describe(id, st);
+  const title = p.title;
+  const body = [p.artist, p.name].filter(Boolean).join(' · ');
+  const show = (img) => desktopToastPlain(title, body, img, () => showMedia());
+  if (p.picture && ha) ha.image(p.picture).then(show).catch(() => show(null));
+  else show(null);
+}
+
+function desktopToastPlain(title, body, image, onClick) {
+  if (!Notification.isSupported()) return;
+  let icon;
+  try { if (image) icon = nativeImage.createFromDataURL(image).resize({ width: 256 }); } catch {}
+  const n = new Notification({ title, body, silent: true, icon: icon || path.join(ASSETS, 'icon.png') });
+  if (onClick) n.on('click', onClick);
+  n.show();
+}
+
+// ---------------------------------------------------------------------------- Music Assistant library
+
+let maEntry = null; // { id, at }
+async function maEntryId() {
+  if (maEntry && Date.now() - maEntry.at < 600000) return maEntry.id;
+  const entries = await ha.call({ type: 'config_entries/get', domain: 'music_assistant' });
+  const e = (entries || []).find((x) => x.state === 'loaded') || (entries || [])[0];
+  maEntry = { id: e ? e.entry_id : null, at: Date.now() };
+  return maEntry.id;
+}
+const maPlayers = new Map(); // entity -> is it a Music Assistant player
+async function isMaPlayer(id) {
+  if (maPlayers.has(id)) return maPlayers.get(id);
+  let yes = false;
+  try { yes = (await ha.call({ type: 'config/entity_registry/get', entity_id: id })).platform === 'music_assistant'; } catch {}
+  maPlayers.set(id, yes);
+  return yes;
+}
+ipcMain.handle('media:libraryAvailable', async (_e, id) => {
+  if (!ha || !ha.connected || !mediaCfg().players.includes(id)) return false;
+  return (await isMaPlayer(id)) && !!(await maEntryId().catch(() => null));
+});
+ipcMain.handle('media:library', async (_e, { kind, search }) => {
+  if (!ha || !ha.connected) throw new Error('Not connected to Home Assistant');
+  const entry = await maEntryId();
+  if (!entry) throw new Error('Music Assistant isn’t set up in Home Assistant');
+  const types = kind === 'favorites' ? ['playlist', 'album', 'artist', 'track', 'radio'] : [kind];
+  if (!types.every((t) => ['playlist', 'album', 'artist', 'track', 'radio'].includes(t))) return [];
+  const all = [];
+  for (const t of types) {
+    const r = await ha.call({
+      type: 'call_service', domain: 'music_assistant', service: 'get_library', return_response: true,
+      service_data: {
+        config_entry_id: entry, media_type: t, limit: kind === 'favorites' ? 25 : 60, order_by: 'name',
+        ...(kind === 'favorites' ? { favorite: true } : {}),
+        ...(search ? { search: String(search).slice(0, 80) } : {}),
+      },
+    });
+    const items = (r && r.response && r.response.items) || [];
+    for (const it of items) {
+      all.push({
+        uri: String(it.uri || ''),
+        media_type: String(it.media_type || t),
+        name: String(it.name || ''),
+        sub: [it.media_type || t, (it.artists || []).map((x) => x.name).join(', ') || (it.owner || '')].filter(Boolean).join(' · '),
+        image: typeof it.image === 'string' ? it.image : (it.image && it.image.path) || '',
+      });
+    }
+  }
+  return all.filter((x) => x.uri && x.name);
+});
+ipcMain.handle('media:libraryImage', async (_e, url) => (ha ? ha.image(url).catch(() => '') : ''));
+ipcMain.handle('media:playItem', async (_e, { entity_id, uri, media_type }) => {
+  if (!ha || !mediaCfg().players.includes(entity_id)) return false;
+  await ha.call({
+    type: 'call_service', domain: 'music_assistant', service: 'play_media',
+    target: { entity_id }, service_data: { media_id: String(uri), media_type: String(media_type) },
+  });
+  return true;
+});
+
 ipcMain.on('media:select', (_e, id) => {
   if (typeof id !== 'string' || !mediaCfg().players.includes(id)) return;
   settings.media.last = id;
@@ -1397,7 +1511,10 @@ function cleanSettings(incoming) {
   s.haUrl = String(s.haUrl || '').trim().replace(/\/+$/, '');
   s.controls = (s.controls || [])
     .filter((c) => c && typeof c.entity_id === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity_id))
-    .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || '') }));
+    .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || ''), page: String(c.page || '').slice(0, 30) }));
+  s.controlPages = [...new Set((Array.isArray(s.controlPages) ? s.controlPages : []).map((p) => String(p).trim().slice(0, 30)).filter(Boolean))].slice(0, 8);
+  if (!s.controlPages.length) s.controlPages = ['Home'];
+  for (const c of s.controls) if (!s.controlPages.includes(c.page)) c.page = s.controlPages[0];
   s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
   s.controlsWindow = s.controlsWindow === 'separate' ? 'separate' : 'together';
   s.alerts = cleanAlerts(s.alerts);
@@ -1492,6 +1609,7 @@ function cleanSettings(incoming) {
   m.hotkey = typeof m.hotkey === 'string' && m.hotkey.length < 60 ? m.hotkey : '';
   if (Object.values(s.hotkeys).includes(m.hotkey)) m.hotkey = '';
   m.closeOnBlur = m.closeOnBlur !== false;
+  m.toast = !!m.toast;
   m.coverLookup = ['missing', 'always', 'off'].includes(m.coverLookup) ? m.coverLookup : 'missing';
   const wp = m.wallpaper || {};
   const num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
