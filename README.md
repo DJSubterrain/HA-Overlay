@@ -126,3 +126,6 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.10.5
 - Android: square buttons follow the widget as you resize it. The widget hands the launcher a layout for each button size and the launcher picks the one that fits, so it no longer waits for Android to tell it the new size. Small squares get smaller words and a one-line name.
+
+## 2.10.6
+- Android: each name box in the widget setup starts with the name in use, so it can be edited instead of typed from scratch.

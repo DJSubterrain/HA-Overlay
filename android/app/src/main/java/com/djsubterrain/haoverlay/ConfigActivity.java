@@ -101,7 +101,7 @@ public class ConfigActivity extends Activity {
         }).start();
 
         Ui.heading(this, col, "Names");
-        Ui.note(this, col, "What each button says. Leave one empty to use its name from Home Assistant.");
+        Ui.note(this, col, "What each button says. Edit a name, or clear it to use its name from Home Assistant.");
         namesBox = new LinearLayout(this);
         namesBox.setOrientation(LinearLayout.VERTICAL);
         col.addView(namesBox);
@@ -215,7 +215,9 @@ public class ConfigActivity extends Activity {
         for (String id : chosen) {
             String friendly = Prefs.friendly(this, id);
             String current = names.get(id);
-            EditText e = Ui.field(this, namesBox, friendly == null ? id : friendly, current == null ? "" : current, false);
+            // the box starts with the name in use (yours, or Home Assistant's), so it can be edited rather than retyped
+            String start = current == null || current.isEmpty() ? (friendly == null ? "" : friendly) : current;
+            EditText e = Ui.field(this, namesBox, friendly == null ? id : friendly, start, false);
             e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
             e.setHint(friendly == null ? id : friendly);
             e.addTextChangedListener(new TextWatcher() {
