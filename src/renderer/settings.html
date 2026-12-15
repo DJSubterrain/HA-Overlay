@@ -60,6 +60,7 @@
   <section id="doorbell" class="sec">
     <h2>Cameras</h2>
     <p class="lead">Each camera pops up when its trigger fires – a doorbell press, or a motion sensor turning on. Most people have one; you can add up to four and switch between them in the overlay.</p>
+    <div id="camNeed"></div>
     <div id="cams" class="cams"></div>
     <button id="addCam" class="btn add-cam">+ Add camera</button>
     <div class="cardbox" style="margin-top:14px">
@@ -266,6 +267,7 @@
       <div class="row">
         <span class="lbl">Players<small>The first one is shown unless another is playing. Pick between them in the player.</small></span>
         <div class="grow">
+          <div id="mediaNeed"></div>
           <div id="mediaList" class="ctrl-list"></div>
           <div class="inline" style="margin-top:8px">
             <select id="mediaAdd" class="grow-sel"><option value="">Add a media player…</option></select>
@@ -333,6 +335,7 @@
   <section id="notifications" class="sec">
     <h2>Notifications</h2>
     <p class="lead">Get a desktop notification – and, if you like, one on your phone through the Home Assistant app – when something changes: a parcel update, the washing machine finishing, a door left open.</p>
+    <div id="alertNeed"></div>
     <div id="alertList" class="cams"></div>
     <div class="inline wrap" style="margin-top:10px">
       <button id="addParcel" class="btn">+ Parcel updates</button>

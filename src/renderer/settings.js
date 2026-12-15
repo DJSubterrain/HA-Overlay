@@ -174,6 +174,8 @@ async function loadEntities(fromButton) {
     out.textContent = `Connected – ${entities.length} entities found.`;
     fillDatalist('eventList', entities.filter((e) => /^(event|binary_sensor)\./.test(e.entity_id)));
     fillDatalist('cameraList', entities.filter((e) => e.domain === 'camera'));
+    $('camNeed').innerHTML = '';
+    if (!entities.some((e) => e.domain === 'camera')) $('camNeed').appendChild(NEEDS.cameras());
     fillDatalist('stillList', entities.filter((e) => e.domain === 'camera' || e.domain === 'image'));
     fillDatalist('alertEntityList', entities.filter((e) => !['automation', 'script', 'scene', 'update', 'button', 'zone', 'conversation', 'tts', 'stt', 'wake_word'].includes(e.domain)));
     fillDatalist('parcelList', parcelSensors());
@@ -1047,7 +1049,76 @@ const BINARY_WORDS = {
   plug: ['Plugged in', 'Unplugged'], power: ['Power on', 'Power off'], battery: ['Low', 'Normal'], lock: ['Unlocked', 'Locked'],
 };
 
-const parcelSensors = () => entities.filter((e) => e.domain === 'sensor' && /^sensor\.(mail_|.*(parcel|package|deliver))/.test(e.entity_id) && (e.state === '' || !Number.isNaN(Number(e.state))));
+// Mail and Packages names its sensors …mail_<courier>_delivering/delivered (often with the area in front).
+const parcelSensors = () => entities.filter((e) => e.domain === 'sensor'
+  && /(mail_and_packages|_mail_|^sensor\.mail_|parcel|package|deliver)/.test(e.entity_id)
+  && !/(image|path|url|code|window)/.test(e.entity_id)
+  && (e.state === '' || !Number.isNaN(Number(e.state))));
+// Appliances that report what they're doing (Home Connect, SmartThings, LG ThinQ, Miele…).
+const applianceSensors = () => entities.filter((e) => /(wash|dryer|dish|laundry|oven|appliance|operation_state|program|cycle)/.test(e.entity_id)
+  && ['sensor', 'binary_sensor', 'select', 'switch'].includes(e.domain));
+
+/**
+ * "You need X in Home Assistant first": a box with what's missing, the steps, and buttons that
+ * open the right page. Buttons with a path open it on the person's own Home Assistant.
+ */
+function needBox(title, steps, buttons = []) {
+  const base = String(S.haUrl || '').replace(/\/+$/, '');
+  const box = document.createElement('div');
+  box.className = 'need';
+  box.innerHTML = `<div class="need-t">${svgIcon(UI_ICONS.alert)}<b>${esc(title)}</b></div>
+    <ol>${steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+    <div class="inline wrap">${buttons.map((b, i) => `<button class="btn${i === 0 ? ' primary' : ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-i]').forEach((el) => el.addEventListener('click', () => {
+    const b = buttons[+el.dataset.i];
+    api.send('app:openExternal', b.path ? base + b.path : b.url);
+  }));
+  return box;
+}
+const NEEDS = {
+  parcels: () => needBox('Parcel tracking isn’t set up in Home Assistant yet', [
+    'In Home Assistant, open <b>Settings › Marketplace</b> (HACS on versions before 2026.11), search for <b>Mail and Packages</b> and download it, then restart Home Assistant.',
+    'Go to <b>Settings › Devices &amp; services › Add integration</b>, choose <b>Mail and Packages</b> and sign in to the email account your delivery emails arrive in.',
+    'Come back here and add <b>Parcel updates</b> again – its sensors will be listed.',
+  ], [
+    { label: 'Open Home Assistant', path: '/config/integrations/dashboard' },
+    { label: 'About Mail and Packages', url: 'https://github.com/moralmunky/Home-Assistant-Mail-And-Packages' },
+  ]),
+  appliances: () => needBox('No appliances found in Home Assistant', [
+    'Your washing machine, dryer or dishwasher has to be in Home Assistant first. Add its maker’s integration: <b>Home Connect</b> (Bosch, Siemens, Neff), <b>SmartThings</b> (Samsung), <b>LG ThinQ</b>, <b>Miele</b> and others.',
+    'Not a smart appliance? A smart plug that measures power works too – alert when its power drops.',
+    'The alert below is added anyway – pick the sensor once it’s there.',
+  ], [
+    { label: 'Add Home Connect', path: '/_my_redirect/config_flow_start?domain=home_connect' },
+    { label: 'Add SmartThings', path: '/_my_redirect/config_flow_start?domain=smartthings' },
+    { label: 'Add LG ThinQ', path: '/_my_redirect/config_flow_start?domain=lg_thinq' },
+    { label: 'Other integrations', path: '/config/integrations/dashboard' },
+  ]),
+  phones: () => needBox('No phones with the Home Assistant app', [
+    'Install the <b>Home Assistant</b> app on your phone (Google Play or the App Store) and sign in to this Home Assistant.',
+    'Allow notifications when it asks. The phone then shows up here.',
+  ], [
+    { label: 'Getting started with the app', url: 'https://companion.home-assistant.io/docs/getting_started/' },
+  ]),
+  phoneDnd: () => needBox('No phone Do not disturb sensor in Home Assistant', [
+    'In the Home Assistant app on your phone: <b>Settings › Companion app › Manage sensors</b>.',
+    'Android: turn on <b>Do Not Disturb sensor</b>. iPhone: turn on <b>Focus</b> (and allow Focus status when asked).',
+    'It appears here a moment later (use <b>Test connection</b> under Connection to refresh).',
+  ], [
+    { label: 'About the app’s sensors', url: 'https://companion.home-assistant.io/docs/core/sensors' },
+  ]),
+  media: () => needBox('No media players found in Home Assistant', [
+    'Add the integration for your speakers or music: <b>Music Assistant</b>, <b>Spotify</b>, <b>Google Cast</b>, <b>Sonos</b>…',
+  ], [
+    { label: 'Add Music Assistant', path: '/_my_redirect/config_flow_start?domain=music_assistant' },
+    { label: 'Other integrations', path: '/config/integrations/dashboard' },
+  ]),
+  cameras: () => needBox('No cameras found in Home Assistant', [
+    'Add your doorbell or camera’s integration in Home Assistant first (for example <b>Google Nest</b>, <b>Ring</b>, <b>Reolink</b>, <b>UniFi Protect</b>).',
+  ], [
+    { label: 'Open Home Assistant', path: '/config/integrations/dashboard' },
+  ]),
+};
 const newId = () => Math.random().toString(36).slice(2, 10);
 
 function setupNotifications() {
@@ -1059,12 +1130,24 @@ function setupNotifications() {
     const cards = document.querySelectorAll('#alertList .alert-card');
     if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
-  $('addParcel').onclick = () => {
-    const first = parcelSensors()[0];
-    add({ name: 'Parcel updates', entity_id: first ? first.entity_id : '', when: 'up', title: 'Parcel update', message: '{name}: {state}' });
-    if (!first) { $('alertNote').className = 'note warn'; $('alertNote').textContent = 'No parcel sensors found – the Mail and Packages integration adds them. Pick any count sensor instead.'; }
+  const showNeed = (key) => {
+    const box = $('alertNeed');
+    box.innerHTML = '';
+    if (key) { box.appendChild(NEEDS[key]()); box.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   };
-  $('addAppliance').onclick = () => add({ name: 'Washing machine finished', title: '{name}', message: 'Finished' });
+  $('addParcel').onclick = () => {
+    if (!entities.length) { $('alertNote').className = 'note warn'; $('alertNote').textContent = 'Connect to Home Assistant first (Connection › Test connection).'; return; }
+    const list = parcelSensors();
+    if (!list.length) { showNeed('parcels'); return; }
+    showNeed(null);
+    const first = list.find((e) => /delivering|transit/.test(e.entity_id)) || list[0];
+    add({ name: 'Parcel updates', entity_id: first.entity_id, when: 'up', title: 'Parcel update', message: '{name}: {state}' });
+  };
+  $('addAppliance').onclick = () => {
+    showNeed(entities.length && !applianceSensors().length ? 'appliances' : null);
+    const first = applianceSensors().find((e) => e.options && e.options.length);
+    add({ name: 'Washing machine finished', entity_id: first ? first.entity_id : '', title: '{name}', message: 'Finished' });
+  };
   $('addAlert').onclick = () => add({});
 
   $('haMessages').checked = S.haMessages !== false;
@@ -1144,10 +1227,12 @@ function renderDndFollow() {
     };
     box.appendChild(b);
   }
-  $('dndFollowNote').textContent = !entities.length
-    ? 'Connect to Home Assistant to list them.'
-    : (list.some((e) => /^sensor\./.test(e.entity_id)) ? '' : 'No phone Do not disturb sensor found. ')
-      + 'On Android, turn on the Do Not Disturb sensor in the Home Assistant app (Settings › Companion app › Manage sensors); on iPhone, the Focus sensor. They\'re off until you do.';
+  const note = $('dndFollowNote');
+  note.innerHTML = '';
+  const phoneSensor = list.some((e) => e.domain === 'sensor' || e.domain === 'binary_sensor');
+  if (!entities.length) note.textContent = 'Connect to Home Assistant to list them.';
+  else if (!phoneSensor) note.appendChild(NEEDS.phoneDnd());
+  else note.textContent = 'Phones not listed? Turn on their Do Not Disturb (Android) or Focus (iPhone) sensor in the Home Assistant app.';
 }
 
 async function loadPhones() {
@@ -1212,9 +1297,11 @@ async function renderAlerts() {
       <label class="row"><span class="lbl">Title<small>{name} = the device's name, {state} = what it changed to</small></span><input data-k="title" maxlength="120" placeholder="{name}" value="${esc(a.title)}"></label>
       <label class="row"><span class="lbl">Message</span><input data-k="message" maxlength="300" placeholder="{name}: {state}" value="${esc(a.message)}"></label>
       <div class="row"><span class="lbl">Also send to phones<small>Through the Home Assistant app on the phone</small></span>
-        <div class="phones">${phones.length ? phones.map((p) => `<button class="chip${a.phone.includes(p) ? ' on' : ''}" data-phone="${esc(p)}">${esc(p.replace(/^mobile_app_/, '').replace(/_/g, ' '))}</button>`).join('') : '<span class="note">No phones with the Home Assistant app found</span>'}</div></div>
+        <div class="phones">${phones.length ? phones.map((p) => `<button class="chip${a.phone.includes(p) ? ' on' : ''}" data-phone="${esc(p)}">${esc(p.replace(/^mobile_app_/, '').replace(/_/g, ' '))}</button>`).join('') : '<span class="note" data-nophones>None found</span>'}</div></div>
       ${a.phone.length ? `<label class="row switch-row"><span class="lbl">Send to phones even when this computer is off<small>Adds an automation to Home Assistant (named “HA Overlay – ${esc(a.name || 'alert')}”) that sends it instead. Removing the alert or turning this off removes the automation.</small></span><input type="checkbox" class="switch" data-a="always" ${a.always ? 'checked' : ''}></label>` : ''}
       <div class="row hidden" data-msgrow><span class="lbl"></span><span class="note" data-msg></span></div>`;
+    const np = card.querySelector('[data-nophones]');
+    if (np && entities.length) np.replaceWith(NEEDS.phones());
     card.querySelectorAll('[data-k]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
       a[el.dataset.k] = el.value.trim();
       markDirty();
@@ -1409,6 +1496,8 @@ async function renderMediaWall() {
 function renderMedia() {
   const list = $('mediaList');
   list.innerHTML = '';
+  $('mediaNeed').innerHTML = '';
+  if (entities.length && !entities.some((e) => e.domain === 'media_player')) $('mediaNeed').appendChild(NEEDS.media());
   if (!S.media.players.length) list.innerHTML = '<div class="empty">No players yet – add one below.</div>';
   S.media.players.forEach((id, i) => {
     const e = entityMap.get(id);
