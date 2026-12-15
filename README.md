@@ -110,3 +110,6 @@ The original Windows-only version (C# / WinForms) is kept in [`legacy/`](legacy/
 HA Overlay is open source under the [MIT licence](LICENSE).
 
 Windows releases are being set up for code signing: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy](CODE_SIGNING.md).
+
+## 2.10.1
+- Android: the words on a lit (amber) button are sharp now. The dark shadow that helps white words stand out on glass is no longer drawn under the dark words of a lit button.

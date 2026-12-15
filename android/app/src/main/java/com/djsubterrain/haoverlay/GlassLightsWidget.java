@@ -134,8 +134,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
             RemoteViews k = new RemoteViews(pkg, R.layout.widget_key);
             paintKey(k, w, false, 0.0f);
-            k.setTextViewText(R.id.name, "Choose lights");
-            k.setTextViewText(R.id.state, "Tap to set up");
+            setText(k, "Choose lights", "Tap to set up");
             Intent open = new Intent(c, ConfigActivity.class)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid)
                     .setData(Uri.parse("hao://setup/" + wid))
@@ -176,8 +175,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
                 if (name == null || name.isEmpty()) {
                     name = Prefs.friendly(c, entity);
                 }
-                k.setTextViewText(R.id.name, name == null || name.isEmpty() ? entity : name);
-                k.setTextViewText(R.id.state, label(st));
+                setText(k, name == null || name.isEmpty() ? entity : name, label(st));
                 Intent tap = new Intent(c, GlassLightsWidget.class)
                         .setAction(ACTION_TAP)
                         .putExtra(EXTRA_ENTITY, entity)
@@ -196,10 +194,17 @@ public class GlassLightsWidget extends AppWidgetProvider {
         k.setViewVisibility(R.id.glass, lit ? View.GONE : View.VISIBLE);
         k.setInt(R.id.glass, "setColorFilter", w.tint == Prefs.TINT_SMOKE ? 0xFF141A2E : 0xFFFFFFFF);
         k.setInt(R.id.glass, "setImageAlpha", Math.round(Math.max(5, Math.min(90, w.opacity)) * 2.55f));
-        int ink = lit ? DARK_INK : LIGHT_INK;
-        k.setTextColor(R.id.name, ink);
-        k.setTextColor(R.id.state, ink);
-        k.setInt(R.id.bulb, "setColorFilter", ink);
+        k.setViewVisibility(R.id.text_glass, lit ? View.GONE : View.VISIBLE);
+        k.setViewVisibility(R.id.text_lit, lit ? View.VISIBLE : View.GONE);
+        k.setInt(R.id.bulb, "setColorFilter", lit ? DARK_INK : LIGHT_INK);
+    }
+
+    /** Both sets of words get the text; the key shows the shadowed white set on glass and the plain dark set when lit. */
+    private static void setText(RemoteViews k, String name, String state) {
+        k.setTextViewText(R.id.name, name);
+        k.setTextViewText(R.id.state, state);
+        k.setTextViewText(R.id.name_lit, name);
+        k.setTextViewText(R.id.state_lit, state);
     }
 
     static String label(String st) {
