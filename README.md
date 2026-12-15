@@ -94,3 +94,9 @@ npm run dist                             # build installers for this system
 GitHub Actions builds Windows, macOS and Linux on every push to `main` (downloads on the Actions tab). Publishing a release with a tag like `v2.0.0` attaches the installers to it.
 
 The original Windows-only version (C# / WinForms) is kept in [`legacy/`](legacy/).
+
+## Licence and code signing
+
+HA Overlay is open source under the [MIT licence](LICENSE).
+
+Windows releases are being set up for code signing: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy](CODE_SIGNING.md).
