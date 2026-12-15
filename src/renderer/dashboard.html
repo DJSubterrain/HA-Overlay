@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HA Overlay – Dashboard</title>
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header id="head">
+  <span class="logo" id="logo"></span>
+  <label for="viewPick" class="dash-title" id="dashTitle">Dashboard</label>
+  <select id="viewPick" class="hidden" aria-label="View"></select>
+  <span class="spacer"></span>
+  <span id="busy" class="busy hidden" aria-label="Loading"></span>
+  <button id="reload" class="ib" title="Refresh" aria-label="Refresh"></button>
+  <button id="pin" class="ib" title="Keep on top" aria-label="Keep on top"></button>
+  <button id="browser" class="ib" title="Open in your browser" aria-label="Open in your browser"></button>
+  <button id="close" class="ib" title="Close" aria-label="Close"></button>
+</header>
+<div id="err" class="err hidden"></div>
+<script src="ui-icons.js"></script>
+<script src="dashboard.js"></script>
+<script src="theme-apply.js"></script>
+</body>
+</html>

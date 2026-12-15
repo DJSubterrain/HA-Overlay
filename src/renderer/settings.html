@@ -23,6 +23,7 @@
     <a href="#placement" data-ic="placement">Placement</a>
     <a href="#timers" data-ic="timer">Timers</a>
     <a href="#media" data-ic="media">Media player</a>
+    <a href="#dashboardSec" data-ic="dashboard">Dashboard popup</a>
     <a href="#notifications" data-ic="bell">Notifications</a>
     <a href="#history" data-ic="history">History</a>
     <a href="#general" data-ic="general">Appearance</a>
@@ -157,6 +158,10 @@
         <span class="lbl">Media player</span>
         <div class="inline"><button id="hkMedia" class="keycap"></button><span id="hkMediaMsg" class="note"></span></div>
       </div>
+      <div class="row">
+        <span class="lbl">Dashboard popup</span>
+        <div class="inline"><button id="hkDash" class="keycap"></button><span id="hkDashMsg" class="note"></span></div>
+      </div>
       <label class="row" id="trayClickRow">
         <span class="lbl">Clicking the tray icon shows<small>Click it again to close</small></span>
         <select id="trayClick">
@@ -164,6 +169,7 @@
           <option value="both">Camera overlay with quick controls</option>
           <option value="controls">Quick controls alone</option>
           <option value="media">Media player</option>
+          <option value="dashboard">Dashboard popup</option>
         </select>
       </label>
       <div id="waylandNote" class="row hidden"><span class="lbl"></span><div class="note warn">You're on Wayland, where most desktops don't let apps use global shortcuts. Use the tray icon, or log in with an X11 session.</div></div>
@@ -339,6 +345,20 @@
         <span class="lbl">Position<small>Drag the player to move it; it opens there next time</small></span>
         <div class="inline"><span id="mediaPos" class="note"></span><button id="mediaCorner" class="btn">Reset to corner</button><button id="mediaTry" class="btn primary">Show player</button></div>
       </div>
+    </div>
+  </section>
+
+  <!-- Dashboard popup -->
+  <section id="dashboardSec" class="sec">
+    <h2>Dashboard popup</h2>
+    <p class="lead">Show a view from one of your Home Assistant dashboards in a small window, for anything the built-in tiles can't do. Open it from the tray menu or its own shortcut (Shortcuts); pick another view from its header at any time.</p>
+    <div class="cardbox">
+      <label class="row"><span class="lbl">Dashboard</span><select id="dashPick"><option value="">Overview (default)</option></select></label>
+      <label class="row"><span class="lbl">View<small>Where it opens</small></span><select id="dashView"><option value="">The first view</option></select></label>
+      <label class="row switch-row"><span class="lbl">Hide Home Assistant's sidebar and header<small>Shows just the cards</small></span><input id="dashKiosk" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Close when I click somewhere else</span><input id="dashBlur" type="checkbox" class="switch"></label>
+      <div class="row"><span class="lbl">Window<small>Drag its header to move it and its edges to resize; it opens the same next time. The pin in its header keeps it on top.</small></span>
+        <div class="inline"><button id="dashTry" class="btn primary">Show popup</button><span id="dashMsg" class="note"></span></div></div>
     </div>
   </section>
 

@@ -43,7 +43,7 @@ const DEFAULTS = {
 
   // Global shortcuts: camera alone, camera with quick controls, quick controls alone.
   // (The media player's is media.hotkey.)
-  hotkeys: { camera: '', both: 'CommandOrControl+Alt+D', controls: '' },
+  hotkeys: { camera: '', both: 'CommandOrControl+Alt+D', controls: '', dashboard: '' },
 
   accent: '#4fc3f7',
   frameStyle: 'glow',    // none | minimal | accent | glow | gradient | bezel
@@ -85,6 +85,16 @@ const DEFAULTS = {
   dnd: { enabled: false, from: '22:00', to: '07:00', days: [0, 1, 2, 3, 4, 5, 6], follow: [], until: 0, holdRings: true, holdAlerts: true, holdPhone: false },
   // History of rings, alerts and messages.
   historyKeep: true,
+
+  // Dashboard popup: one view of a Home Assistant dashboard in a small window.
+  dashboard: {
+    url_path: '',          // '' = the default dashboard (Overview)
+    view: '',              // a view's path, or '' for the first
+    kiosk: true,           // hide Home Assistant's sidebar and header
+    onTop: true,           // keep it above other windows
+    closeOnBlur: false,
+    bounds: null,          // { displayId, x, y, width, height } where it was left
+  },
 
   // Media player panel: what's playing on Home Assistant media players, with its controls.
   media: {
@@ -147,6 +157,7 @@ function merge(base, extra) {
   out.controlsPlacement = { ...base.controlsPlacement, ...(extra.controlsPlacement || {}) };
   out.dnd = { ...base.dnd, ...(extra.dnd || {}) };
   if (!Array.isArray(out.alerts)) out.alerts = [];
+  out.dashboard = { ...base.dashboard, ...(extra.dashboard || {}) };
   out.media = { ...base.media, ...(extra.media || {}) };
   out.media.placement = { ...base.media.placement, ...((extra.media || {}).placement || {}) };
   out.media.wallpaper = { ...base.media.wallpaper, ...((extra.media || {}).wallpaper || {}) };

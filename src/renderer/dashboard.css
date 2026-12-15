@@ -1,0 +1,29 @@
+/* The dashboard popup's own header; Home Assistant's page is drawn below it (44px down). */
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+header {
+  height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 6px;
+  padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); background: var(--panel);
+  -webkit-app-region: drag; user-select: none;
+}
+header button, header select { -webkit-app-region: no-drag; }
+.logo { width: 18px; height: 18px; color: var(--accent); flex: none; }
+.logo svg { width: 18px; height: 18px; fill: currentColor; }
+.dash-title { font-size: 13px; color: var(--muted); white-space: nowrap; }
+select {
+  background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--line-2); border-radius: 8px;
+  padding: 4px 8px; font: inherit; font-size: 13px; font-weight: 600; max-width: 260px;
+}
+select option { background: #1c212b; }
+.spacer { flex: 1; }
+.ib {
+  width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+}
+.ib svg { width: 17px; height: 17px; fill: currentColor; }
+.ib:hover { background: rgba(255,255,255,.08); color: var(--text); }
+.ib.on { color: var(--accent); }
+#close:hover { color: var(--danger); }
+.busy { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; margin-right: 4px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.err { position: absolute; left: 16px; right: 16px; top: 64px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); font-size: 13px; }
+.hidden { display: none !important; }

@@ -109,6 +109,7 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setupControlsWindow();
   setupPages();
   setupTheme();
+  setupDashboard();
   $('exportSettings').onclick = async () => {
     const msg = $('fileMsg');
     if (dirty) { msg.className = 'note warn'; msg.textContent = 'Save your changes first – the export uses the saved settings.'; return; }
@@ -227,6 +228,7 @@ async function loadEntities(fromButton) {
     renderAlerts();
     renderDndFollow();
     loadTimerSources();
+    loadDashboards();
     renderMedia();
     renderControls();
     renderResults();
@@ -579,6 +581,7 @@ const HOTKEYS = {
   both: { btn: 'hkBoth', msg: 'hkBothMsg', name: 'camera with quick controls', ...view('both') },
   controls: { btn: 'hkControls', msg: 'hkControlsMsg', name: 'quick controls', ...view('controls') },
   media: { btn: 'hkMedia', msg: 'hkMediaMsg', name: 'media player', ...mediaKey },
+  dashboard: { btn: 'hkDash', msg: 'hkDashMsg', name: 'dashboard popup', ...view('dashboard') },
   media2: { btn: 'mediaHotkey', msg: 'mediaHotkeyMsg', name: 'media player', ...mediaKey },
 };
 
@@ -1456,6 +1459,44 @@ async function renderHistory() {
   }
 }
 
+// --------------------------------------------------------------------------- dashboard popup
+
+function setupDashboard() {
+  const d = S.dashboard;
+  $('dashKiosk').checked = d.kiosk !== false;
+  $('dashBlur').checked = !!d.closeOnBlur;
+  $('dashKiosk').onchange = (e) => { d.kiosk = e.target.checked; markDirty(); };
+  $('dashBlur').onchange = (e) => { d.closeOnBlur = e.target.checked; markDirty(); };
+  $('dashPick').onchange = (e) => { d.url_path = e.target.value; d.view = ''; loadDashViews(); markDirty(); };
+  $('dashView').onchange = (e) => { d.view = e.target.value; markDirty(); };
+  $('dashTry').onclick = () => {
+    if (!S.hasToken) { $('dashMsg').className = 'note bad'; $('dashMsg').textContent = 'Connect to Home Assistant first.'; return; }
+    $('dashMsg').textContent = '';
+    api.send('settings:dashTest', S);
+  };
+  loadDashboards();
+}
+
+async function loadDashboards() {
+  const d = S.dashboard;
+  let r = { dashboards: [] };
+  try { r = await api.invoke('dash:list'); } catch {}
+  const list = r.dashboards.length ? r.dashboards : [{ url_path: '', title: 'Overview (default)' }];
+  if (d.url_path && !list.some((x) => x.url_path === d.url_path)) list.push({ url_path: d.url_path, title: d.url_path + ' (not found)' });
+  $('dashPick').innerHTML = list.map((x) => `<option value="${esc(x.url_path)}">${esc(x.title)}</option>`).join('');
+  $('dashPick').value = d.url_path || '';
+  loadDashViews();
+}
+
+async function loadDashViews() {
+  const d = S.dashboard;
+  let views = [];
+  try { views = await api.invoke('dash:views', d.url_path || ''); } catch {}
+  $('dashView').innerHTML = '<option value="">The first view</option>' + views.map((v) => `<option value="${esc(v.path)}">${esc(v.title)}</option>`).join('');
+  if (d.view && !views.some((v) => v.path === d.view)) $('dashView').insertAdjacentHTML('beforeend', `<option value="${esc(d.view)}">${esc(d.view)}</option>`);
+  $('dashView').value = d.view || '';
+}
+
 // --------------------------------------------------------------------------- Home Assistant theme
 
 let themeNames = null;
@@ -1731,7 +1772,7 @@ async function save() {
       S.hasToken = true;
     }
     dirty = false;
-    const names = { camera: 'camera overlay', both: 'camera with quick controls', controls: 'quick controls', media: 'media player' };
+    const names = { camera: 'camera overlay', both: 'camera with quick controls', controls: 'quick controls', media: 'media player', dashboard: 'dashboard popup' };
     const failed = (r.failedHotkeys || []).map((k) => names[k]);
     for (const h of Object.values(HOTKEYS)) $(h.msg).textContent = '';
     msg.className = failed.length ? 'note bad' : 'note ok';

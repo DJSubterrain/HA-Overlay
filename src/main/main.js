@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, nativeTheme, dialog,
+  app, BrowserWindow, WebContentsView, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, nativeTheme, dialog,
   Notification,
 } = require('electron');
 const path = require('path');
@@ -477,6 +477,7 @@ function createOverlay() {
 
 // Which view a shortcut opens, for the hint shown in the quick controls header.
 const VIEWS = ['camera', 'both', 'controls'];
+const HOTKEY_VIEWS = [...VIEWS, 'dashboard'];
 function hintFor(s, showCamera, showControls) {
   const k = showCamera ? (showControls ? 'both' : 'camera') : 'controls';
   return prettyAccel((s.hotkeys || {})[k]);
@@ -1343,6 +1344,237 @@ function desktopToastPlain(title, body, image, onClick) {
   n.show();
 }
 
+// ---------------------------------------------------------------------------- dashboard popup
+//
+// One view of a Home Assistant dashboard in a small window: our own header (view picker, refresh,
+// keep on top, open in browser, close) above Home Assistant's own page in a WebContentsView.
+// The page signs in with the app's token, kept in an in-memory session that's never written to disk.
+
+const DASH_HEAD = 44;
+let dashWin = null;
+let dashView = null;
+let dashSaveTimer = null;
+const dashVisible = () => !!(dashWin && !dashWin.isDestroyed() && dashWin.isVisible());
+
+function dashBase() {
+  return (ha && ha.connected && ha.base) || settings.haUrl;
+}
+
+/** The page to show: /<dashboard>/<view> (Home Assistant's default dashboard is /lovelace). */
+function dashUrl(d = settings.dashboard) {
+  const p = d.url_path || 'lovelace';
+  return `${dashBase()}/${p}${d.view ? '/' + d.view : ''}`;
+}
+
+function dashBounds() {
+  const b = settings.dashboard.bounds;
+  const d = (b && screen.getAllDisplays().find((x) => x.id === b.displayId)) || screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const wa = d.workArea;
+  const w = Math.min(Math.max((b && b.width) || 760, 360), wa.width);
+  const h = Math.min(Math.max((b && b.height) || 600, 280), wa.height);
+  const x = b && b.x >= 0 ? wa.x + Math.min(b.x, wa.width - w) : wa.x + wa.width - w - MARGIN;
+  const y = b && b.y >= 0 ? wa.y + Math.min(b.y, wa.height - h) : wa.y + Math.round((wa.height - h) / 2);
+  return { x, y, width: w, height: h };
+}
+
+function layoutDashView() {
+  if (!dashWin || !dashView) return;
+  const [w, h] = dashWin.getContentSize();
+  dashView.setBounds({ x: 0, y: DASH_HEAD, width: w, height: Math.max(0, h - DASH_HEAD) });
+}
+
+function createDashWin() {
+  dashWin = new BrowserWindow({
+    title: 'HA Overlay – Dashboard', // window rules (e.g. KDE) can match this
+    ...dashBounds(),
+    minWidth: 360,
+    minHeight: 280,
+    show: false,
+    frame: false,
+    backgroundColor: '#12161d',
+    resizable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: settings.dashboard.onTop,
+    icon: path.join(ASSETS, 'icon.png'),
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true },
+  });
+  dashWin.on('page-title-updated', (e) => e.preventDefault());
+  dashWin.loadFile(path.join(RENDERER, 'dashboard.html'));
+
+  // Home Assistant's own page, in a session of its own that lives only in memory.
+  dashView = new WebContentsView({ webPreferences: { partition: 'ha-overlay-dashboard', contextIsolation: true, sandbox: true } });
+  dashView.setBackgroundColor('#12161d');
+  dashWin.contentView.addChildView(dashView);
+  layoutDashView();
+  const wc = dashView.webContents;
+  // Links to anywhere but Home Assistant open in the browser.
+  const own = (u) => { try { return new URL(u).origin === new URL(dashBase()).origin; } catch { return false; } };
+  wc.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, url) => { if (!own(url)) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); } });
+  wc.on('did-finish-load', () => { applyKiosk(); if (!wc.getURL().endsWith('/manifest.json')) sendDashState(); });
+  wc.on('did-navigate-in-page', () => { applyKiosk(); sendDashState(); });
+  wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
+    if (isMain && code !== -3) send(dashWin, 'dash:error', `Couldn’t open Home Assistant (${desc || code}).`);
+  });
+
+  dashWin.on('resize', () => { layoutDashView(); saveDashBounds(); });
+  dashWin.on('move', () => saveDashBounds());
+  dashWin.on('blur', () => { if (settings.dashboard.closeOnBlur && !dashWin.webContents.isDevToolsFocused()) hideDashboard(); });
+  dashWin.on('closed', () => { dashWin = null; dashView = null; });
+}
+
+function saveDashBounds() {
+  clearTimeout(dashSaveTimer);
+  dashSaveTimer = setTimeout(() => {
+    if (!dashWin || dashWin.isDestroyed()) return;
+    const b = dashWin.getBounds();
+    const d = screen.getDisplayMatching(b);
+    settings.dashboard.bounds = { displayId: d.id, x: b.x - d.workArea.x, y: b.y - d.workArea.y, width: b.width, height: b.height };
+    store.save(settings);
+  }, 500);
+}
+
+/** Sign the page in with the app's token, then open the dashboard. */
+async function loadDashboard() {
+  if (!dashView) return;
+  const t = token();
+  if (!t) { send(dashWin, 'dash:error', 'Add your access token in Settings first.'); return; }
+  const base = dashBase();
+  const wc = dashView.webContents;
+  send(dashWin, 'dash:loading', true);
+  try {
+    // Home Assistant keeps its sign-in in the page's storage: set it on its own address first.
+    await wc.loadURL(base + '/manifest.json');
+    const tokens = { access_token: t, token_type: 'Bearer', expires_in: 1800, hassUrl: base, clientId: base + '/', expires: Date.now() + 10 * 365 * 86400e3, refresh_token: '' };
+    await wc.executeJavaScript(`localStorage.setItem('hassTokens', ${JSON.stringify(JSON.stringify(tokens))});`
+      + (settings.dashboard.kiosk ? `localStorage.setItem('dockedSidebar', '"always_hidden"');` : `localStorage.removeItem('dockedSidebar');`), true);
+    await wc.loadURL(dashUrl());
+  } catch (e) {
+    send(dashWin, 'dash:error', `Couldn’t open Home Assistant: ${(e && e.message) || e}`);
+  } finally {
+    send(dashWin, 'dash:loading', false);
+    sendDashState();
+  }
+}
+
+/**
+ * Kiosk: hide Home Assistant's own header (we have ours). Its page is built from nested shadow
+ * roots, so look for the dashboard's header for a few seconds after each load and hide it.
+ */
+function applyKiosk() {
+  if (!dashView || !settings.dashboard.kiosk) return;
+  dashView.webContents.executeJavaScript(`(() => {
+    const find = (root, sel, depth = 0) => {
+      if (!root || depth > 12) return null;
+      const hit = root.querySelector && root.querySelector(sel);
+      if (hit) return hit;
+      for (const el of root.querySelectorAll ? root.querySelectorAll('*') : []) {
+        if (el.shadowRoot) { const r = find(el.shadowRoot, sel, depth + 1); if (r) return r; }
+      }
+      return null;
+    };
+    let tries = 0;
+    const t = setInterval(() => {
+      const hui = find(document, 'hui-root');
+      const sr = hui && hui.shadowRoot;
+      if (sr) {
+        for (const h of sr.querySelectorAll('.header, app-header, .toolbar')) h.style.display = 'none';
+        const view = sr.querySelector('#view, hui-view-container');
+        if (view) { view.style.paddingTop = '0'; view.style.minHeight = '100vh'; }
+        if (!sr.getElementById('hao-kiosk')) {
+          const st = document.createElement('style');
+          st.id = 'hao-kiosk';
+          st.textContent = '.header,app-header,.toolbar{display:none!important} #view,hui-view-container{padding-top:0!important;margin-top:0!important}';
+          sr.appendChild(st);
+        }
+      }
+      if (++tries > 40) clearInterval(t);
+    }, 250);
+  })();`, true).catch(() => {});
+}
+
+async function dashViews(url_path) {
+  if (!ha || !ha.connected) return [];
+  try {
+    const cfg = await ha.call({ type: 'lovelace/config', ...(url_path ? { url_path } : {}) });
+    return ((cfg && cfg.views) || []).map((v, i) => ({ path: v.path || String(i), title: v.title || v.path || `View ${i + 1}` }));
+  } catch {
+    return []; // a dashboard made by a strategy, or not loaded yet: no list of views
+  }
+}
+
+async function sendDashState() {
+  if (!dashWin) return;
+  const d = settings.dashboard;
+  let current = d.view;
+  try {
+    const u = new URL(dashView.webContents.getURL());
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts[0] === (d.url_path || 'lovelace')) current = parts[1] || '';
+  } catch {}
+  send(dashWin, 'dash:state', { views: await dashViews(d.url_path), view: current, onTop: d.onTop, accent: appAccent(settings), title: d.title || '' });
+}
+
+function showDashboard() {
+  if (!token()) { openSettings('connection'); return; }
+  if (!dashWin) createDashWin();
+  dashWin.setAlwaysOnTop(!!settings.dashboard.onTop, 'floating');
+  dashWin.show();
+  dashWin.focus();
+  const wanted = dashUrl();
+  const now = dashView.webContents.getURL();
+  if (!now || !now.startsWith(dashBase()) || now.endsWith('/manifest.json') || dashWin._loadedFor !== wanted) {
+    dashWin._loadedFor = wanted;
+    loadDashboard();
+  } else {
+    sendDashState();
+  }
+}
+
+function hideDashboard() {
+  if (dashWin && !dashWin.isDestroyed()) dashWin.hide();
+}
+
+function toggleDashboard() {
+  if (dashVisible()) hideDashboard();
+  else showDashboard();
+}
+
+ipcMain.handle('dash:list', async () => {
+  if (!ha || !ha.connected) return { dashboards: [], views: [] };
+  let list = [];
+  try { list = await ha.call({ type: 'lovelace/dashboards/list' }); } catch {}
+  const dashboards = [{ url_path: '', title: 'Overview (default)' },
+    ...list.filter((d) => d.mode !== 'yaml' || d.url_path).map((d) => ({ url_path: d.url_path, title: d.title || d.url_path }))];
+  return { dashboards };
+});
+ipcMain.handle('dash:views', (_e, url_path) => dashViews(typeof url_path === 'string' ? url_path : ''));
+ipcMain.on('dash:goView', (_e, view) => {
+  if (!dashView || typeof view !== 'string' || !/^[a-z0-9_-]{0,64}$/i.test(view)) return;
+  dashView.webContents.loadURL(dashUrl({ ...settings.dashboard, view }));
+});
+ipcMain.on('dash:reload', () => { if (dashView) dashView.webContents.reload(); });
+ipcMain.on('dash:close', () => hideDashboard());
+ipcMain.on('dash:openBrowser', () => {
+  const u = dashView && dashView.webContents.getURL();
+  shell.openExternal(u && /^https?:/.test(u) && !u.endsWith('/manifest.json') ? u : dashUrl());
+});
+ipcMain.on('dash:onTop', (_e, v) => {
+  settings.dashboard.onTop = !!v;
+  store.save(settings);
+  if (dashWin) dashWin.setAlwaysOnTop(!!v, 'floating');
+  sendDashState();
+});
+ipcMain.on('settings:dashTest', (_e, incoming) => {
+  const next = cleanSettings(incoming).dashboard;
+  settings.dashboard = { ...settings.dashboard, url_path: next.url_path, view: next.view, kiosk: next.kiosk };
+  if (dashWin) dashWin._loadedFor = '';
+  showDashboard();
+});
+
 // ---------------------------------------------------------------------------- Music Assistant library
 
 let maEntry = null; // { id, at }
@@ -1470,18 +1702,18 @@ function registerMediaHotkey(accel) {
 
 /** (Re)register the camera / camera+controls / controls shortcuts; returns the views that failed. */
 function registerHotkeys(hotkeys) {
-  for (const v of VIEWS) {
+  for (const v of HOTKEY_VIEWS) {
     if (registeredHotkeys[v]) {
       try { globalShortcut.unregister(registeredHotkeys[v]); } catch {}
       delete registeredHotkeys[v];
     }
   }
   const failed = [];
-  for (const v of VIEWS) {
+  for (const v of HOTKEY_VIEWS) {
     const accel = hotkeys && hotkeys[v];
     if (!accel || Object.values(registeredHotkeys).includes(accel)) continue;
     try {
-      if (globalShortcut.register(accel, () => toggleView(v))) registeredHotkeys[v] = accel;
+      if (globalShortcut.register(accel, () => (v === 'dashboard' ? toggleDashboard() : toggleView(v)))) registeredHotkeys[v] = accel;
       else failed.push(v);
     } catch {
       failed.push(v);
@@ -1665,16 +1897,22 @@ function cleanSettings(incoming) {
     holdAlerts: d.holdAlerts !== false,
     holdPhone: !!d.holdPhone,
   };
-  s.trayClick = ['camera', 'both', 'controls', 'media'].includes(s.trayClick) ? s.trayClick : 'both';
+  s.trayClick = ['camera', 'both', 'controls', 'media', 'dashboard'].includes(s.trayClick) ? s.trayClick : 'both';
   const keyOk = (v) => typeof v === 'string' && v.length < 60;
   const seen = new Set();
   const hk = {};
-  for (const v of VIEWS) {
+  for (const v of HOTKEY_VIEWS) {
     const a = keyOk((s.hotkeys || {})[v]) ? s.hotkeys[v] : '';
     hk[v] = a && !seen.has(a) ? a : ''; // one key, one view
     if (a) seen.add(a);
   }
   s.hotkeys = hk;
+  const db = s.dashboard || {};
+  const slug = (v) => (typeof v === 'string' && /^[a-z0-9_-]{0,64}$/i.test(v) ? v : '');
+  s.dashboard = {
+    url_path: slug(db.url_path), view: slug(db.view), kiosk: db.kiosk !== false, onTop: db.onTop !== false,
+    closeOnBlur: !!db.closeOnBlur, bounds: (settings.dashboard && settings.dashboard.bounds) || null, // kept by moving the window
+  };
   // Kept by dragging the window; Settings can only put it back next to the camera.
   const cp = s.controlsPlacement || {};
   s.controlsPlacement = cp.x === -1 && cp.y === -1
@@ -2207,6 +2445,10 @@ function buildTrayMenu() {
       label: 'Media player' + (settings.media.hotkey ? `\t${prettyAccel(settings.media.hotkey)}` : ''),
       click: () => toggleMedia(),
     },
+    {
+      label: 'Dashboard' + hk('dashboard'),
+      click: () => toggleDashboard(),
+    },
     { type: 'separator' },
     ...missedRingItems(),
     {
@@ -2253,14 +2495,16 @@ function missedRingItems() {
 
 /** A click on the tray icon: opens what Settings › Shortcut says, or closes whatever's open. */
 function trayClicked() {
-  if (ov.visible || cw.visible || mw.visible) {
+  if (ov.visible || cw.visible || mw.visible || dashVisible()) {
     hideOverlay();
     hideControlsWin();
     hideMedia();
+    hideDashboard();
     return;
   }
   const what = settings.trayClick || 'both';
   if (what === 'media') showMedia();
+  else if (what === 'dashboard') showDashboard();
   else openView(what);
 }
 
