@@ -176,3 +176,6 @@ body { padding: 30px; }
 .tile.thermo.on .ic { --tile-color: #ff9f43; }
 .tile.thermo.heating .ic { animation: none; box-shadow: 0 0 10px color-mix(in srgb, #ff9f43 50%, transparent); }
 .wide-thermo .tile.thermo, #preview.wide-thermo .tile.thermo { grid-column: span 2; }
+.cam .bar { cursor: grab; }
+.cam .bar.dragging { cursor: grabbing; }
+.cam .bar button { cursor: pointer; }

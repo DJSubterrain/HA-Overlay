@@ -46,6 +46,31 @@ const endDrag = () => { if (drag) { api.send('controls:dragEnd', { moved: drag.m
 ctrlHead.addEventListener('pointerup', endDrag);
 ctrlHead.addEventListener('pointercancel', endDrag);
 
+// Drag the camera by its title bar (works on Wayland too, where windows can't be placed by the app).
+const bar = document.querySelector('.cam .bar');
+let camDrag = null;
+bar.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  camDrag = { x: e.screenX, y: e.screenY, moved: false };
+  bar.setPointerCapture(e.pointerId);
+  api.send('overlay:dragStart');
+});
+bar.addEventListener('pointermove', (e) => {
+  if (!camDrag) return;
+  if (!camDrag.moved && Math.hypot(e.screenX - camDrag.x, e.screenY - camDrag.y) < 4) return;
+  camDrag.moved = true;
+  bar.classList.add('dragging');
+  api.send('overlay:drag');
+});
+const endCamDrag = () => {
+  if (!camDrag) return;
+  api.send('overlay:dragEnd', { moved: camDrag.moved });
+  bar.classList.remove('dragging');
+  camDrag = null;
+};
+bar.addEventListener('pointerup', endCamDrag);
+bar.addEventListener('pointercancel', endCamDrag);
+
 const setStatus = (t) => { statusEl.textContent = t || ''; statusEl.classList.toggle('hidden', !t); };
 
 // --------------------------------------------------------------------------- show / hide
@@ -93,6 +118,7 @@ api.on('overlay:hide', () => {
 });
 
 api.on('overlay:countdown', ({ remaining, paused }) => countdown(remaining, paused));
+api.on('overlay:accent', (c) => document.documentElement.style.setProperty('--accent', c || '#4fc3f7'));
 api.on('overlay:controls', (list) => renderControls(list));
 api.on('overlay:camH', (h) => { cam.style.height = h + 'px'; });
 

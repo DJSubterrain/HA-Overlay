@@ -11,9 +11,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Events: 'status' (text), 'connected', 'state' (entityId, {state, attributes}, changed)
  */
 class HaClient extends EventEmitter {
-  constructor(baseUrl, token) {
+  /**
+   * remoteUrl (optional): the Home Assistant Link / remote address, used when the local one can't
+   * be reached (a laptop away from home). While on it, the local address is tried again every few
+   * minutes and used as soon as it answers.
+   */
+  constructor(baseUrl, token, remoteUrl = '') {
     super();
-    this.base = String(baseUrl || '').trim().replace(/\/+$/, '');
+    const clean = (u) => String(u || '').trim().replace(/\/+$/, '');
+    this.bases = [clean(baseUrl), clean(remoteUrl)].filter((u, i, a) => u && a.indexOf(u) === i);
+    if (!this.bases.length) this.bases = [''];
+    this.active = 0;
+    this.probeTimer = null;
     this.token = token;
     this.ws = null;
     this.nextId = 0;
@@ -26,6 +35,9 @@ class HaClient extends EventEmitter {
     this.connected = false;
     this.pingTimer = null;
   }
+
+  get base() { return this.bases[this.active] || this.bases[0]; }
+  get remote() { return this.active > 0; }
 
   get wsUrl() {
     return this.base.replace(/^http/i, 'ws') + '/api/websocket';
@@ -54,14 +66,23 @@ class HaClient extends EventEmitter {
         }
         attempt = 0;
         this.connected = true;
-        this.emit('status', 'Connected');
+        this.emit('status', this.remote ? 'Connected via remote address' : 'Connected');
         this.emit('connected');
+        if (this.remote) this.startProbe();
         await this.subscribeEntities();
         await this.closed;
       } catch (e) {
-        if (!this.stopped) this.emit('status', 'Can’t reach Home Assistant: ' + (e && e.message ? e.message : e));
+        if (!this.stopped) this.emit('status', 'Can’t reach Home Assistant' + (this.bases.length > 1 ? (this.remote ? ' (remote)' : ' (local)') : '') + ': ' + (e && e.message ? e.message : e));
+        // Try the other address straight away before waiting.
+        if (!this.stopped && this.bases.length > 1 && attempt % 2 === 0) {
+          this.active = (this.active + 1) % this.bases.length;
+          attempt++;
+          this.teardown();
+          continue;
+        }
       } finally {
         this.connected = false;
+        clearInterval(this.probeTimer);
         this.teardown();
       }
       if (this.stopped) break;
@@ -117,6 +138,20 @@ class HaClient extends EventEmitter {
         (Array.isArray(msg) ? msg : [msg]).forEach((m) => this.dispatch(m));
       });
     });
+  }
+
+  /** On the remote address: every 3 minutes, see whether the local one answers again. */
+  startProbe() {
+    clearInterval(this.probeTimer);
+    this.probeTimer = setInterval(async () => {
+      if (!this.remote || !this.connected) return;
+      try {
+        const res = await fetch(this.bases[0] + '/api/', { headers: { Authorization: `Bearer ${this.token}` }, signal: AbortSignal.timeout(4000) });
+        if (!res.ok) return;
+        this.active = 0;
+        try { this.ws && this.ws.close(); } catch {}
+      } catch { /* still away from home */ }
+    }, 180000);
   }
 
   startPing() {

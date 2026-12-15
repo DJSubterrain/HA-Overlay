@@ -40,6 +40,30 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setStatus(info.status);
 
   bindField('haUrl');
+  bindField('haUrlRemote');
+  bindCheck('connectionNotices');
+  $('detectRemote').onclick = async () => {
+    const row = $('remoteMsgRow'), msg = $('remoteMsg');
+    row.classList.remove('hidden');
+    msg.className = 'note';
+    msg.textContent = 'Asking Home Assistant…';
+    try {
+      const url = await api.invoke('settings:detectRemote');
+      if (url) {
+        $('haUrlRemote').value = url;
+        S.haUrlRemote = url;
+        markDirty();
+        msg.className = 'note ok';
+        msg.textContent = 'Found your Home Assistant Link address. Press Save to use it.';
+      } else {
+        msg.className = 'note warn';
+        msg.textContent = 'Home Assistant Link’s remote access isn’t turned on. Turn it on in Home Assistant (Settings › Home Assistant Link), or type another https address.';
+      }
+    } catch (e) {
+      msg.className = 'note bad';
+      msg.textContent = 'Couldn’t ask: ' + cleanErr(e);
+    }
+  };
   builtInSounds = (await api.invoke('chime:list')).filter((x) => x.builtIn);
   if (!Array.isArray(S.customSounds)) S.customSounds = [];
   setupChime();
@@ -84,6 +108,24 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setupMedia();
   setupControlsWindow();
   setupPages();
+  setupTheme();
+  $('exportSettings').onclick = async () => {
+    const msg = $('fileMsg');
+    if (dirty) { msg.className = 'note warn'; msg.textContent = 'Save your changes first – the export uses the saved settings.'; return; }
+    try {
+      const r = await api.invoke('settings:export');
+      if (r.ok) { msg.className = 'note ok'; msg.textContent = `Exported${r.withToken ? ' (with the access token – keep the file private)' : ''}.`; }
+    } catch (e) { msg.className = 'note bad'; msg.textContent = 'Couldn’t export: ' + cleanErr(e); }
+  };
+  $('importSettings').onclick = async () => {
+    const msg = $('fileMsg');
+    const was = dirty;
+    dirty = false; // the window reloads with the imported settings, without asking to keep changes
+    try {
+      const r = await api.invoke('settings:import');
+      if (!r.ok) dirty = was;
+    } catch (e) { dirty = was; msg.className = 'note bad'; msg.textContent = cleanErr(e); }
+  };
   setupNotifications();
   setupHistory();
 
@@ -102,6 +144,8 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   // A timer dragged on screen is saved straight away; keep this window's copy in step.
   api.on('settings:timerPlacement', (p) => { S.timers.placement = p; renderTimerPos(); });
   api.on('settings:controlsPlacement', (p) => { S.controlsPlacement = p; renderCtrlPos(); });
+  // The camera dragged by its title bar: keep this window's copy in step.
+  api.on('settings:placementMoved', (p) => { S.placement = { ...S.placement, ...p }; renderPlaceInfo(); });
   api.on('settings:mediaPlacement', (p) => { S.media.placement = p; renderMediaPos(); });
   setupScrollSpy();
   if (location.hash) goTo(location.hash.slice(1));
@@ -138,7 +182,7 @@ function setAccent(c) {
 function setStatus(text) {
   $('connText').textContent = text;
   const dot = $('connDot');
-  dot.className = 'cdot' + (text === 'Connected' ? ' ok' : /rejected|reach|No access/.test(text) ? ' bad' : '');
+  dot.className = 'cdot' + (/^Connected/.test(text) ? ' ok' : /rejected|reach|No access/.test(text) ? ' bad' : '');
 }
 
 function goTo(id) {
@@ -1410,6 +1454,43 @@ async function renderHistory() {
     }
     box.appendChild(row);
   }
+}
+
+// --------------------------------------------------------------------------- Home Assistant theme
+
+let themeNames = null;
+function setupTheme() {
+  if (!S.haTheme) S.haTheme = { match: false, name: '', keepAccent: false };
+  const t = S.haTheme;
+  $('themeMatch').value = t.match ? 'on' : 'off';
+  $('keepAccent').checked = !!t.keepAccent;
+  $('themeMatch').onchange = (e) => { t.match = e.target.value === 'on'; renderTheme(); markDirty(); };
+  $('themeName').onchange = (e) => { t.name = e.target.value; markDirty(); };
+  $('keepAccent').onchange = (e) => { t.keepAccent = e.target.checked; renderTheme(); markDirty(); };
+  api.on('settings:themeNote', ({ note, name }) => {
+    $('themeNote').textContent = note ? note : (name ? `Using “${name}”.` : '');
+    $('themeNoteRow').classList.toggle('hidden', !S.haTheme.match || !$('themeNote').textContent);
+  });
+  renderTheme();
+}
+
+async function renderTheme() {
+  const t = S.haTheme;
+  $('themeName').classList.toggle('hidden', !t.match);
+  $('keepAccentRow').classList.toggle('hidden', !t.match);
+  $('accentRow').classList.toggle('hidden', t.match && !t.keepAccent);
+  $('themeNoteRow').classList.toggle('hidden', !t.match || !$('themeNote').textContent);
+  if (!t.match) return;
+  if (!themeNames) {
+    try { themeNames = await api.invoke('theme:list'); } catch { themeNames = { names: [], current: '' }; }
+  }
+  const sel = $('themeName');
+  const def = themeNames.current && themeNames.current !== 'default' ? themeNames.current : 'built-in';
+  sel.innerHTML = `<option value="">Home Assistant's default (${esc(def)})</option>`
+    + themeNames.names.map((n) => `<option value="${esc(n)}"${n === t.name ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  if (t.name && !themeNames.names.includes(t.name)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(t.name)}" selected>${esc(t.name)} (not found)</option>`);
+  if (themeNames.note) { $('themeNote').textContent = themeNames.note; $('themeNoteRow').classList.remove('hidden'); }
+  if (!themeNames.names.length && !entities.length) { $('themeNote').textContent = 'Connect to Home Assistant to list its themes.'; $('themeNoteRow').classList.remove('hidden'); }
 }
 
 // --------------------------------------------------------------------------- pages of quick controls

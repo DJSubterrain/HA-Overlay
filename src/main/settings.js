@@ -5,6 +5,10 @@ const path = require('path');
 
 const DEFAULTS = {
   haUrl: 'http://homeassistant.local:8123',
+  haUrlRemote: '',          // Home Assistant Link or other remote address, used when haUrl can't be reached
+  connectionNotices: true,  // say so when the connection has been lost for a while, and when it's back
+  // Colours: match a Home Assistant theme (name '' = Home Assistant's default theme).
+  haTheme: { match: false, name: '', keepAccent: false },
   tokenEnc: '',
   tokenPlain: '',
   // Up to 4 cameras. trigger (optional): the entity that pops this camera up,

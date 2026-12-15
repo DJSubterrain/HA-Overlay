@@ -15,6 +15,7 @@ const media = require('./media');
 const alerts = require('./alerts');
 const history = require('./history');
 const os = require('os');
+const themes = require('./theme');
 const wallpapers = require('./wallpapers');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
@@ -182,7 +183,7 @@ function startHa() {
     setStatus('No access token – open Settings');
     return;
   }
-  ha = new HaClient(settings.haUrl, t);
+  ha = new HaClient(settings.haUrl, t, settings.haUrlRemote);
   timers.setClient(ha);
   ha.on('status', setStatus);
   ha.on('connected', async () => {
@@ -192,6 +193,9 @@ function startHa() {
     timers.refreshAll();
     // Messages that Home Assistant automations send to the desktop.
     if (ha) ha.subscribe({ type: 'subscribe_events', event_type: 'ha_overlay_notify' }, onHaMessage).catch(() => {});
+    // Colours from a Home Assistant theme, kept up to date when themes are reloaded or changed.
+    refreshTheme();
+    if (ha) ha.subscribe({ type: 'subscribe_events', event_type: 'themes_updated' }, () => refreshTheme()).catch(() => {});
   });
   ha.on('state', (id, st, changed) => {
     timers.onState(id, st, changed);
@@ -213,7 +217,77 @@ function startHa() {
   ha.start(watchList());
 }
 
+// Say so when the connection has been down a while (laptop lid shut, Home Assistant restarting),
+// and when it's back – once each, not for every retry.
+let downSince = 0;
+let toldDown = false;
+let downTimer = null;
+function connectionNotice(s) {
+  const up = /^Connected/.test(s);
+  if (up) {
+    clearTimeout(downTimer);
+    downTimer = null;
+    downSince = 0;
+    if (toldDown && settings.connectionNotices && !quiet()) desktopToastPlain('Home Assistant', 'Connected again' + (/remote/.test(s) ? ' (using the remote address)' : ''), null, null);
+    toldDown = false;
+    return;
+  }
+  if (/token|No access/i.test(s) || downSince) return;
+  downSince = Date.now();
+  downTimer = setTimeout(() => {
+    if (!downSince || !settings.connectionNotices) return;
+    toldDown = true;
+    if (!quiet()) desktopToastPlain('Lost connection to Home Assistant', 'Trying again in the background. Quick controls and the doorbell popup are paused until it’s back.', null, () => openSettings('connection'));
+  }, 120000);
+}
+
+// ---------------------------------------------------------------------------- Home Assistant theme
+
+const themeState = { vars: null, note: '', name: '' };
+
+/** The accent the windows use: the Home Assistant theme's, when matching it, else the app's. */
+function appAccent(s) {
+  return (themeState.vars && themeState.vars['--accent']) || s.accent;
+}
+
+async function refreshTheme() {
+  const t = settings.haTheme || {};
+  let next = { vars: null, note: '', name: '' };
+  if (t.match && ha && ha.connected) {
+    try {
+      const r = await ha.call({ type: 'frontend/get_themes' });
+      const name = t.name || r.default_dark_theme || r.default_theme || 'default';
+      if (name === 'default' || !r.themes || !r.themes[name]) {
+        next = { vars: null, name, note: name === 'default' ? 'Home Assistant’s built-in theme – the app’s own colours already match it closely.' : 'That theme isn’t in Home Assistant any more.' };
+      } else {
+        const v = themes.varsFor(r.themes[name], t.keepAccent);
+        next = { vars: v.vars, note: v.note, name };
+      }
+    } catch (e) {
+      next = { vars: themeState.vars, note: 'Couldn’t read the theme: ' + ((e && e.message) || e), name: themeState.name };
+    }
+  } else if (t.match) {
+    next = { ...themeState }; // keep the last one while disconnected
+  }
+  const changed = JSON.stringify(next.vars) !== JSON.stringify(themeState.vars);
+  Object.assign(themeState, next);
+  if (changed) {
+    for (const w of BrowserWindow.getAllWindows()) send(w, 'theme:apply', themeState.vars);
+    if (mw.visible) pushMedia();
+    if (ov.visible && ov.s) send(overlayWin, 'overlay:accent', appAccent(ov.s));
+    renderTimers();
+  }
+  send(settingsWin, 'settings:themeNote', { note: themeState.note, name: themeState.name });
+}
+ipcMain.handle('theme:get', () => themeState.vars);
+ipcMain.handle('theme:list', async () => {
+  if (!ha || !ha.connected) return { names: [], current: '' };
+  const r = await ha.call({ type: 'frontend/get_themes' });
+  return { names: Object.keys(r.themes || {}).sort((a, b) => a.localeCompare(b)), current: r.default_dark_theme || r.default_theme || 'default', note: themeState.note };
+});
+
 function setStatus(s) {
+  connectionNotice(s);
   haStatus = s;
   if (mw.visible) pushMedia();
   if (tray) {
@@ -313,7 +387,7 @@ function showControlsWin(mode, s, cameraCard, hint = '') {
       columns: Math.max(1, Math.min(8, s.controlsColumns || 4)),
     pages: (s.controlPages || []).length > 1 ? s.controlPages : [],
       controls: describeControls(s),
-      seconds: 0, accent: s.accent, pad: SHADOW,
+      seconds: 0, accent: appAccent(s), pad: SHADOW,
       frame: s.frameStyle || 'minimal', shadow: s.shadowStrength || 'strong',
       hotkeyHint: mode === 'hotkey' ? hint : '',
       platform: process.platform,
@@ -464,7 +538,7 @@ function showOverlay(mode, s, { showCamera, showControls, camIndex = 0, _keepCon
     chime: mode === 'ring' ? sounds.forCamera(s, camOf(s, camIndex)) : null,
     chimeVolume: Math.max(0, Math.min(100, s.chimeVolume ?? 80)) / 100,
     seconds: ov.remaining,
-    accent: s.accent,
+    accent: appAccent(s),
     pad: SHADOW,
     frame: s.frameStyle || 'minimal',
     shadow: s.shadowStrength || 'strong',
@@ -768,6 +842,37 @@ ipcMain.handle('camera:snapshot', async () => {
   return ha.snapshot(currentCamera());
 });
 
+// Dragging the camera by its title bar: moves the window and keeps the spot (as Set position does).
+let ovDrag = null;
+ipcMain.on('overlay:dragStart', (e) => {
+  if (fromControls(e) || !overlayWin || !ov.visible || !ov.showCamera) return;
+  const b = overlayWin.getBounds();
+  const c = screen.getCursorScreenPoint();
+  ovDrag = { cx: c.x, cy: c.y, x: b.x, y: b.y };
+});
+ipcMain.on('overlay:drag', () => {
+  if (!ovDrag || !overlayWin) return;
+  const c = screen.getCursorScreenPoint();
+  overlayWin.setPosition(Math.round(ovDrag.x + c.x - ovDrag.cx), Math.round(ovDrag.y + c.y - ovDrag.cy));
+});
+ipcMain.on('overlay:dragEnd', (_e, info) => {
+  if (!ovDrag) return;
+  ovDrag = null;
+  if (!overlayWin || !(info && info.moved)) return;
+  const e = SHADOW + frameWidth(settings);
+  const b = overlayWin.getBounds();
+  const card = { x: b.x + e, y: b.y + e, width: Math.max(1, b.width - 2 * e), height: Math.max(1, b.height - 2 * e) };
+  const d = screen.getDisplayMatching(card);
+  settings.placement = { ...settings.placement, displayId: d.id, x: Math.max(0, card.x - d.workArea.x), y: Math.max(0, card.y - d.workArea.y) };
+  store.save(settings);
+  if (ov.s && ov.s !== settings) ov.s.placement = { ...ov.s.placement, ...settings.placement };
+  if (settingsWin) send(settingsWin, 'settings:placementMoved', settings.placement);
+  // The quick controls window, if it came with the camera, follows.
+  if (cw.visible && cw.withCamera && cw.s && (cw.s.controlsPlacement || {}).x < 0) {
+    showControlsWin('ring', cw.s, cardRect(settings, true, false, ov.camIndex));
+  }
+});
+
 ipcMain.on('overlay:close', (e) => {
   if (fromControls(e)) hideControlsWin();
   else hideOverlay();
@@ -870,7 +975,7 @@ function renderTimers() {
     theme: t.theme,
     size: t.size,
     digitColor: t.digitColor || '',
-    accent: s.accent,
+    accent: appAccent(s),
     animation: timerAnimates(t) ? t.animation : 'none',
     pad: TIMER_PAD,
     preview: !!tw.preview,
@@ -1119,7 +1224,7 @@ function pushMedia() {
   send(mediaWin, 'media:render', {
     players,
     selected: mediaSelected(cfg),
-    accent: cfg.accent || settings.accent,
+    accent: cfg.accent || appAccent(settings),
     connected: !!(ha && ha.connected),
     wallpaper: wallpaperFor(cfg),
   });
@@ -1473,7 +1578,19 @@ ipcMain.on('update:install', () => updater.install());
 ipcMain.handle('settings:entities', async (_e, { haUrl, token: t }) => {
   const useToken = t || token();
   if (!useToken) throw new Error('Enter an access token first.');
-  const states = await HaClient.fetchStates(haUrl || settings.haUrl, useToken);
+  // Same address and token as the running connection: ask it (it may be on the remote address).
+  const same = (!haUrl || haUrl.replace(/\/+$/, '') === settings.haUrl) && (!t || t === token());
+  let states;
+  if (same && ha && ha.connected) {
+    states = await ha.call({ type: 'get_states' });
+  } else {
+    try {
+      states = await HaClient.fetchStates(haUrl || settings.haUrl, useToken);
+    } catch (e) {
+      if (!settings.haUrlRemote || /rejected/.test(String(e && e.message))) throw e;
+      states = await HaClient.fetchStates(settings.haUrlRemote, useToken);
+    }
+  }
   return states.map((st) => ({
     entity_id: st.entity_id,
     name: (st.attributes && st.attributes.friendly_name) || st.entity_id,
@@ -1486,6 +1603,16 @@ ipcMain.handle('settings:entities', async (_e, { haUrl, token: t }) => {
     device_class: (st.attributes && st.attributes.device_class) || undefined,
     unit: (st.attributes && st.attributes.unit_of_measurement) || undefined,
   })).sort((a, b) => a.name.localeCompare(b.name));
+});
+
+// The Home Assistant Link (Nabu Casa) remote address, if remote access is on.
+ipcMain.handle('settings:detectRemote', async () => {
+  if (!ha || !ha.connected) throw new Error('Connect to Home Assistant first');
+  let st;
+  try { st = await ha.call({ type: 'cloud/status' }); } catch { return ''; }
+  if (!st || !st.logged_in || !st.remote_domain) return '';
+  if (st.prefs && st.prefs.remote_enabled === false) return '';
+  return 'https://' + String(st.remote_domain).replace(/^https?:\/\//, '');
 });
 
 ipcMain.handle('settings:iconFor', (_e, { entity_id, icon }) => controls.iconFor(entity_id, null, icon));
@@ -1509,6 +1636,10 @@ function cleanAlerts(list) {
 function cleanSettings(incoming) {
   const s = store.merge(store.DEFAULTS, { ...settings, ...incoming });
   s.haUrl = String(s.haUrl || '').trim().replace(/\/+$/, '');
+  s.haUrlRemote = /^https?:\/\/[^\s]+$/i.test(String(s.haUrlRemote || '').trim()) ? String(s.haUrlRemote).trim().replace(/\/+$/, '') : '';
+  s.connectionNotices = s.connectionNotices !== false;
+  const ht = s.haTheme || {};
+  s.haTheme = { match: !!ht.match, name: String(ht.name || '').slice(0, 80), keepAccent: !!ht.keepAccent };
   s.controls = (s.controls || [])
     .filter((c) => c && typeof c.entity_id === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity_id))
     .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || ''), page: String(c.page || '').slice(0, 30) }));
@@ -1630,11 +1761,15 @@ function cleanSettings(incoming) {
 }
 
 ipcMain.handle('settings:save', async (_e, { settings: incoming, token: newToken, openAtLogin }) => {
-  const next = cleanSettings(incoming);
+  return applySettings(cleanSettings(incoming), { newToken, openAtLogin });
+});
+
+/** Save and use new settings (from the Settings window, or an imported file). */
+async function applySettings(next, { newToken, openAtLogin }) {
   const alertsBefore = settings.alerts || [];
   if (newToken) store.setToken(next, newToken.trim());
 
-  const reconnect = next.haUrl !== settings.haUrl || newToken || !ha;
+  const reconnect = next.haUrl !== settings.haUrl || next.haUrlRemote !== settings.haUrlRemote || newToken || !ha;
   settings = next;
   store.save(settings);
   sounds.tidy(settings);
@@ -1649,13 +1784,98 @@ ipcMain.handle('settings:save', async (_e, { settings: incoming, token: newToken
   updater.setPolicy(settings.updatePolicy, settings.updateEvery);
   timers.configure(settings.timers);
   if (reconnect) startHa();
-  else if (ha) ha.setWatch(watchList()).then(() => timers.refreshAll());
+  else {
+    refreshTheme();
+    if (ha) ha.setWatch(watchList()).then(() => timers.refreshAll());
+  }
   endTimerPreview();
   renderTimers();
   buildTrayMenu();
   const automationProblems = JSON.stringify(alertsBefore) === JSON.stringify(settings.alerts)
     ? [] : await syncAlertAutomations(alertsBefore, settings.alerts);
   return { ok: true, hotkeyOk, failedHotkeys: failed, automationProblems };
+}
+
+// ---------------------------------------------------------------------------- export / import
+
+const EXPORT_FORMAT = 'ha-overlay-settings';
+const userFile = (folder, name) => path.join(app.getPath('userData'), folder, name);
+
+ipcMain.handle('settings:export', async () => {
+  const ask = await dialog.showMessageBox(settingsWin, {
+    type: 'question', buttons: ['Export…', 'Cancel'], defaultId: 0, cancelId: 1,
+    title: 'Export settings', message: 'Export your settings to a file',
+    detail: 'Saves everything – cameras, quick controls, alerts, shortcuts, sounds and pictures – to one file you can import on another computer. Settings not shown here, like window positions, come too.',
+    checkboxLabel: 'Include the access token (anyone with the file could then control your Home Assistant)',
+    checkboxChecked: false,
+  });
+  if (ask.response !== 0) return { ok: false };
+  const r = await dialog.showSaveDialog(settingsWin, {
+    title: 'Export settings',
+    defaultPath: path.join(app.getPath('documents'), `HA Overlay settings (${os.hostname()}).json`),
+    filters: [{ name: 'HA Overlay settings', extensions: ['json'] }],
+  });
+  if (r.canceled || !r.filePath) return { ok: false };
+  const copy = store.publicCopy(settings);
+  delete copy.hasToken;
+  const files = {};
+  const add = (folder, name) => {
+    try { files[`${folder}/${name}`] = fs.readFileSync(userFile(folder, name)).toString('base64'); } catch {}
+  };
+  for (const c of settings.customSounds || []) add('sounds', c.file);
+  if (settings.media.wallpaper && settings.media.wallpaper.file) add('wallpapers', settings.media.wallpaper.file);
+  const out = {
+    format: EXPORT_FORMAT, version: app.getVersion(), exported: new Date().toISOString(), from: os.hostname(),
+    settings: copy, files,
+    ...(ask.checkboxChecked && token() ? { token: token() } : {}),
+  };
+  fs.writeFileSync(r.filePath, JSON.stringify(out, null, 1));
+  return { ok: true, file: r.filePath, withToken: !!out.token };
+});
+
+ipcMain.handle('settings:import', async () => {
+  const r = await dialog.showOpenDialog(settingsWin, {
+    title: 'Import settings', properties: ['openFile'],
+    filters: [{ name: 'HA Overlay settings', extensions: ['json'] }],
+  });
+  if (r.canceled || !r.filePaths.length) return { ok: false };
+  let data;
+  try {
+    if (fs.statSync(r.filePaths[0]).size > 60 * 1024 * 1024) throw new Error('too big');
+    data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+  } catch {
+    throw new Error('That isn’t an HA Overlay settings file.');
+  }
+  if (!data || data.format !== EXPORT_FORMAT || !data.settings || typeof data.settings !== 'object') {
+    throw new Error('That isn’t an HA Overlay settings file.');
+  }
+  const ok = await dialog.showMessageBox(settingsWin, {
+    type: 'question', buttons: ['Import', 'Cancel'], defaultId: 1, cancelId: 1,
+    title: 'Import settings',
+    message: `Replace your settings with the ones from ${data.from ? `“${String(data.from).slice(0, 60)}”` : 'this file'}?`,
+    detail: (data.token ? 'The file includes an access token, which will be used too.' : 'The file has no access token, so your current one is kept.')
+      + ' Your current settings are replaced; export them first if you might want them back.',
+  });
+  if (ok.response !== 0) return { ok: false };
+  // Sounds and pictures the settings point at.
+  const names = { sounds: /^custom-[a-z0-9]+\.(mp3|ogg|wav)$/, wallpapers: /^media-[a-z0-9]+\.(png|jpe?g|webp|gif)$/ };
+  for (const [key, b64] of Object.entries(data.files || {})) {
+    const [folder, name] = String(key).split('/');
+    if (!names[folder] || !names[folder].test(name || '') || typeof b64 !== 'string') continue;
+    try {
+      fs.mkdirSync(path.dirname(userFile(folder, name)), { recursive: true });
+      fs.writeFileSync(userFile(folder, name), Buffer.from(b64, 'base64'));
+    } catch {}
+  }
+  const incoming = { ...data.settings };
+  delete incoming.tokenEnc;
+  delete incoming.tokenPlain;
+  const next = cleanSettings(incoming);
+  // Keep this computer's own token unless the file brings one.
+  if (!data.token) { next.tokenEnc = settings.tokenEnc; next.tokenPlain = settings.tokenPlain; }
+  await applySettings(next, { newToken: typeof data.token === 'string' ? data.token : '', openAtLogin: getOpenAtLogin() });
+  if (settingsWin) settingsWin.reload();
+  return { ok: true };
 });
 
 ipcMain.on('settings:test', (_e, incoming) => {
@@ -1776,7 +1996,7 @@ function positionInfo() {
       hint: 'Drag to move · timers start at the top-left',
       locked: false,
       controlsNote: 'More timers stack downwards',
-      accent: s.accent,
+      accent: appAccent(s),
     };
   }
   return {
@@ -1785,7 +2005,7 @@ function positionInfo() {
     hint: 'Drag to move · drag the edges to resize',
     locked: !!s.lockAspect,
     controlsNote: s.controls.length ? 'Quick controls appear below this area' : '',
-    accent: s.accent,
+    accent: appAccent(s),
   };
 }
 
@@ -1847,7 +2067,7 @@ function identifyDisplays() {
       webPreferences: { contextIsolation: true, sandbox: true },
     });
     w.setAlwaysOnTop(true, 'screen-saver');
-    w.loadFile(path.join(RENDERER, 'identify.html'), { query: { n: String(i + 1), accent: settings.accent } });
+    w.loadFile(path.join(RENDERER, 'identify.html'), { query: { n: String(i + 1), accent: appAccent(settings) } });
     w.showInactive();
     setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 2600);
   });

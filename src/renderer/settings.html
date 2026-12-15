@@ -38,9 +38,14 @@
     <p class="lead">Where your Home Assistant is, and the token the app signs in with.</p>
     <div class="cardbox">
       <label class="row">
-        <span class="lbl">Home Assistant address<small>Your local address, or your Home Assistant Link / https address to use it away from home</small></span>
+        <span class="lbl">Home Assistant address<small>Usually your local address</small></span>
         <input id="haUrl" type="url" spellcheck="false" placeholder="http://homeassistant.local:8123">
       </label>
+      <div class="row">
+        <span class="lbl">Remote address<small>Optional – your Home Assistant Link (or other https) address. Used automatically when the one above can't be reached, e.g. on a laptop away from home, and dropped again once you're back.</small></span>
+        <div class="inline"><input id="haUrlRemote" type="url" spellcheck="false" placeholder="https://xxxxxxxx.ui.nabu.casa"><button id="detectRemote" class="btn">Find it</button></div>
+      </div>
+      <div class="row hidden" id="remoteMsgRow"><span class="lbl"></span><span id="remoteMsg" class="note"></span></div>
       <label class="row">
         <span class="lbl">Long-lived access token<small>Stored encrypted with your system keychain</small></span>
         <input id="token" type="password" spellcheck="false" placeholder="Paste the token here">
@@ -53,6 +58,7 @@
         </div>
       </div>
       <div class="row"><span class="lbl"></span><div id="connResult" class="note"></div></div>
+      <label class="row switch-row"><span class="lbl">Tell me when the connection is lost<small>After two minutes without Home Assistant, and again when it's back</small></span><input id="connectionNotices" type="checkbox" class="switch"></label>
     </div>
   </section>
 
@@ -393,6 +399,10 @@
     <h2>Appearance &amp; general</h2>
     <p class="lead">Use <b>Preview</b> (bottom right) to see your changes on screen.</p>
     <div class="cardbox">
+      <div class="row">
+        <span class="lbl">Settings file<small>Copy your setup to another computer, or keep a backup</small></span>
+        <div class="inline wrap"><button id="exportSettings" class="btn">Export…</button><button id="importSettings" class="btn">Import…</button><span id="fileMsg" class="note"></span></div>
+      </div>
       <label class="row switch-row"><span class="lbl">Start when I log in</span><input id="openAtLogin" type="checkbox" class="switch"></label>
       <label class="row"><span class="lbl">When it starts at login<small>Opening it yourself, from the Start menu or a shortcut, always shows Settings</small></span>
         <select id="startMode">
@@ -400,10 +410,19 @@
           <option value="notify">Stay in the tray and say it’s running</option>
           <option value="settings">Open Settings</option>
         </select></label>
-      
-      
-      
       <div class="row">
+        <span class="lbl">Colours<small>Copy the colours of one of your Home Assistant themes into every window</small></span>
+        <div class="inline wrap">
+          <select id="themeMatch">
+            <option value="off">HA Overlay's own</option>
+            <option value="on">Match my Home Assistant theme</option>
+          </select>
+          <select id="themeName" class="hidden"></select>
+        </div>
+      </div>
+      <label class="row switch-row hidden" id="keepAccentRow"><span class="lbl">Keep my own accent colour<small>Use the theme's backgrounds and text with the accent chosen below</small></span><input id="keepAccent" type="checkbox" class="switch"></label>
+      <div class="row hidden" id="themeNoteRow"><span class="lbl"></span><span id="themeNote" class="note"></span></div>
+      <div class="row" id="accentRow">
         <span class="lbl">Accent colour</span>
         <div class="inline" id="swatches"></div>
       </div>
@@ -464,5 +483,6 @@
 
 <script src="ui-icons.js"></script>
 <script src="settings.js"></script>
+<script src="theme-apply.js"></script>
 </body>
 </html>
