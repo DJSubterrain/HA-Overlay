@@ -120,3 +120,6 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.10.3
 - Android: a widget that loses its setup (for example when the launcher gives it a new number) takes back the setup that was saved for it, and setups are written straight away. A short log of what the widgets did is shown in the app (Copy the log), to help find any problem that is left.
+
+## 2.10.4
+- Android: the log also says what size the launcher gave each widget and whether its keys are square or stretched, and why.

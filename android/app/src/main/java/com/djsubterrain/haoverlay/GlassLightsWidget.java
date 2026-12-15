@@ -28,6 +28,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
     private static final int DARK_INK = 0xFF2A1E00;
     private static final int LIGHT_INK = 0xFFFFFFFF;
     private static final int GLOW = 0xFFFFE08A;
+    private static final java.util.Map<Integer, String> LAST_SIZE_NOTE = new java.util.HashMap<>();
 
     @Override
     public void onUpdate(Context c, AppWidgetManager mgr, int[] ids) {
@@ -41,6 +42,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     @Override
     public void onAppWidgetOptionsChanged(Context c, AppWidgetManager mgr, int id, Bundle options) {
+        Prefs.log(c, "size changed for widget " + id);
         render(c, mgr, id);
     }
 
@@ -169,6 +171,13 @@ public class GlassLightsWidget extends AppWidgetProvider {
         boolean square = w.square && Build.VERSION.SDK_INT >= 31 && wDp > 0 && hDp > 0 && side >= 40;
         int keyH = square ? side : (hDp > 0 ? (hDp - 4) / rows - 6 : 0);
         boolean bulb = keyH == 0 || keyH >= 72;
+        String sizeNote = "widget " + wid + ": " + wDp + " x " + hDp + " dp, " + cols + " x " + rows
+                + (square ? ", square keys of " + side + " dp" : ", stretched keys" + (w.square ? " (square is on, but "
+                + (Build.VERSION.SDK_INT < 31 ? "Android is older than 12" : wDp == 0 || hDp == 0 ? "the launcher gave no size" : "too small") + ")" : ""));
+        if (!sizeNote.equals(LAST_SIZE_NOTE.get(wid))) {
+            LAST_SIZE_NOTE.put(wid, sizeNote);
+            Prefs.log(c, sizeNote);
+        }
 
         for (int r = 0; r < rows; r++) {
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
