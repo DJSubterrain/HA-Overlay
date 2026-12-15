@@ -168,17 +168,42 @@ public class GlassLightsWidget extends AppWidgetProvider {
         // square keys: as large as both the width and the height allow (the widget sets their size, Android 12 and later)
         int side = (wDp - 4) / cols - 6;
         side = Math.min(side, (hDp - 4) / rows - 6);
-        boolean square = w.square && Build.VERSION.SDK_INT >= 31 && wDp > 0 && hDp > 0 && side >= 40;
+        boolean square = w.square && Build.VERSION.SDK_INT >= 31;
         int keyH = square ? side : (hDp > 0 ? (hDp - 4) / rows - 6 : 0);
         boolean bulb = keyH == 0 || keyH >= 72;
         String sizeNote = "widget " + wid + ": " + wDp + " x " + hDp + " dp, " + cols + " x " + rows
-                + (square ? ", square keys of " + side + " dp" : ", stretched keys" + (w.square ? " (square is on, but "
-                + (Build.VERSION.SDK_INT < 31 ? "Android is older than 12" : wDp == 0 || hDp == 0 ? "the launcher gave no size" : "too small") + ")" : ""));
+                + (square ? ", square keys (about " + side + " dp)" : ", stretched keys" + (w.square ? " (square is on, but "
+                + "Android is older than 12)" : ""));
         if (!sizeNote.equals(LAST_SIZE_NOTE.get(wid))) {
             LAST_SIZE_NOTE.put(wid, sizeNote);
             Prefs.log(c, sizeNote);
         }
 
+        if (w.square && Build.VERSION.SDK_INT >= 31) {
+            // One layout for each size of square key. The launcher picks the one that fits as the widget is resized,
+            // without waiting for Android to tell the widget its new size (some launchers tell it late).
+            java.util.Map<android.util.SizeF, RemoteViews> bySize = new java.util.LinkedHashMap<>();
+            for (int s : SQUARE_SIDES) {
+                bySize.put(new android.util.SizeF(cols * (s + 6) + 4, rows * (s + 6) + 4),
+                        keys(c, wid, w, n, cols, rows, true, s, s >= 72));
+            }
+            mgr.updateAppWidget(wid, new RemoteViews(bySize));
+            return;
+        }
+        mgr.updateAppWidget(wid, keys(c, wid, w, n, cols, rows, false, 0, bulb));
+    }
+
+    /** The key sizes (dp) the square layouts are made for; the launcher uses the largest that fits. */
+    private static final int[] SQUARE_SIDES = {40, 48, 56, 64, 72, 80, 90, 100, 112, 126, 142, 160};
+
+    private static RemoteViews keys(Context c, int wid, Prefs.Widget w, int n, int cols, int rows,
+                                    boolean square, int side, boolean bulb) {
+        String pkg = c.getPackageName();
+        RemoteViews root = new RemoteViews(pkg, R.layout.widget_root);
+        root.removeAllViews(R.id.rows);
+        // small keys get smaller words, and a name on one line, so it all fits
+        float nameSp = square && side < 64 ? 11 : 13;
+        float stateSp = square && side < 64 ? 10 : 12;
         for (int r = 0; r < rows; r++) {
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
             for (int col = 0; col < cols; col++) {
@@ -187,6 +212,11 @@ public class GlassLightsWidget extends AppWidgetProvider {
                 if (square) {
                     k.setViewLayoutWidth(R.id.key, side, TypedValue.COMPLEX_UNIT_DIP);
                     k.setViewLayoutHeight(R.id.key, side, TypedValue.COMPLEX_UNIT_DIP);
+                    k.setTextViewTextSize(R.id.name, TypedValue.COMPLEX_UNIT_SP, nameSp);
+                    k.setTextViewTextSize(R.id.state, TypedValue.COMPLEX_UNIT_SP, stateSp);
+                    if (side < 64) {
+                        k.setInt(R.id.name, "setMaxLines", 1);
+                    }
                 }
                 if (i >= n) {
                     k.setViewVisibility(R.id.key, View.INVISIBLE);       // keeps the keys of the last row the same width
@@ -213,7 +243,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
             }
             root.addView(R.id.rows, row);
         }
-        mgr.updateAppWidget(wid, root);
+        return root;
     }
 
     private static void paintKey(RemoteViews k, Prefs.Widget w, boolean lit, float unused) {
