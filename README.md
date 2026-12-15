@@ -129,3 +129,6 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.10.6
 - Android: each name box in the widget setup starts with the name in use, so it can be edited instead of typed from scratch.
+
+## 2.10.7
+- Android: a crash is written to the app log (Copy the log) before Android closes the app, and if the square layouts fail on a phone the widget uses stretched keys instead of crashing.

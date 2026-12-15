@@ -131,6 +131,14 @@ public class GlassLightsWidget extends AppWidgetProvider {
     }
 
     static void render(Context c, AppWidgetManager mgr, int wid) {
+        try {
+            draw(c, mgr, wid);
+        } catch (RuntimeException e) {
+            Prefs.log(c, "drawing widget " + wid + " failed: " + App.stack(e));
+        }
+    }
+
+    private static void draw(Context c, AppWidgetManager mgr, int wid) {
         Prefs.Widget w = Prefs.widget(c, wid);
         if (w.ids.isEmpty() && Prefs.adoptOrphan(c, wid, allIds(c))) {
             w = Prefs.widget(c, wid);
@@ -182,13 +190,18 @@ public class GlassLightsWidget extends AppWidgetProvider {
         if (w.square && Build.VERSION.SDK_INT >= 31) {
             // One layout for each size of square key. The launcher picks the one that fits as the widget is resized,
             // without waiting for Android to tell the widget its new size (some launchers tell it late).
-            java.util.Map<android.util.SizeF, RemoteViews> bySize = new java.util.LinkedHashMap<>();
-            for (int s : SQUARE_SIDES) {
-                bySize.put(new android.util.SizeF(cols * (s + 6) + 4, rows * (s + 6) + 4),
-                        keys(c, wid, w, n, cols, rows, true, s, s >= 72));
+            try {
+                java.util.Map<android.util.SizeF, RemoteViews> bySize = new java.util.LinkedHashMap<>();
+                for (int s : SQUARE_SIDES) {
+                    bySize.put(new android.util.SizeF(cols * (s + 6) + 4, rows * (s + 6) + 4),
+                            keys(c, wid, w, n, cols, rows, true, s, s >= 72));
+                }
+                mgr.updateAppWidget(wid, new RemoteViews(bySize));
+                return;
+            } catch (RuntimeException e) {
+                // the square layouts failed on this phone: stretched keys rather than a crash, and say why in the log
+                Prefs.log(c, "square keys failed, using stretched ones: " + App.stack(e));
             }
-            mgr.updateAppWidget(wid, new RemoteViews(bySize));
-            return;
         }
         mgr.updateAppWidget(wid, keys(c, wid, w, n, cols, rows, false, 0, bulb));
     }
