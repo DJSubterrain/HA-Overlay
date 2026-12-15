@@ -149,6 +149,13 @@ final class Ha {
         request(c, "POST", "/api/services/" + d + "/" + (on ? "turn_on" : "turn_off"), body);
     }
 
+    /** The name of the area (room) an entity is in, or "" if it has none. */
+    static String areaName(Context c, String entity) throws IOException {
+        String body = "{\"template\":" + JSONObject.quote("{{ area_name('" + entity + "') or '' }}") + "}";
+        String r = request(c, "POST", "/api/template", body).trim();
+        return "None".equals(r) ? "" : r;
+    }
+
     /** Checks the address and token: returns Home Assistant's own message, e.g. "API running." */
     static String test(Context c) throws IOException {
         try {

@@ -61,6 +61,7 @@ final class Prefs {
         int cols;                // 0 = all in one row (up to 4 a row)
         int tint = TINT_LIGHT;
         int opacity = 30;        // % strength of the glass tint
+        boolean square = true;   // square keys (Android 12 and later), else they fill the widget
     }
 
     static Widget widget(Context c, int id) {
@@ -79,6 +80,7 @@ final class Prefs {
         w.cols = p.getInt("w" + id + "_cols", 0);
         w.tint = p.getInt("w" + id + "_tint", TINT_LIGHT);
         w.opacity = p.getInt("w" + id + "_opacity", 30);
+        w.square = p.getBoolean("w" + id + "_square", true);
         return w;
     }
 
@@ -95,12 +97,13 @@ final class Prefs {
                 .putInt("w" + id + "_cols", w.cols)
                 .putInt("w" + id + "_tint", w.tint)
                 .putInt("w" + id + "_opacity", w.opacity)
+                .putBoolean("w" + id + "_square", w.square)
                 .apply();
     }
 
     static void deleteWidget(Context c, int id) {
         get(c).edit().remove("w" + id + "_ids").remove("w" + id + "_names").remove("w" + id + "_cols")
-                .remove("w" + id + "_tint").remove("w" + id + "_opacity").apply();
+                .remove("w" + id + "_tint").remove("w" + id + "_opacity").remove("w" + id + "_square").apply();
     }
 
     // ------------------------------------------------------------ last known states

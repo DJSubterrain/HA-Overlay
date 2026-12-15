@@ -7,7 +7,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -25,6 +27,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     private static final int DARK_INK = 0xFF2A1E00;
     private static final int LIGHT_INK = 0xFFFFFFFF;
+    private static final int GLOW = 0xFFFFE08A;
 
     @Override
     public void onUpdate(Context c, AppWidgetManager mgr, int[] ids) {
@@ -151,16 +154,26 @@ public class GlassLightsWidget extends AppWidgetProvider {
         int cols = w.cols > 0 ? Math.min(w.cols, n) : Math.min(n, 4);
         int rows = (n + cols - 1) / cols;
 
-        // hide the bulb when the keys are too short for it
+        // the widget's size in dp (portrait: the narrowest width and the tallest height)
         Bundle opt = mgr.getAppWidgetOptions(wid);
-        int minH = opt == null ? 0 : opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
-        boolean bulb = minH == 0 || minH / rows >= 70;
+        int wDp = opt == null ? 0 : opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int hDp = opt == null ? 0 : opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        // square keys: as large as both the width and the height allow (the widget sets their size, Android 12 and later)
+        int side = (wDp - 4) / cols - 6;
+        side = Math.min(side, (hDp - 4) / rows - 6);
+        boolean square = w.square && Build.VERSION.SDK_INT >= 31 && wDp > 0 && hDp > 0 && side >= 40;
+        int keyH = square ? side : (hDp > 0 ? (hDp - 4) / rows - 6 : 0);
+        boolean bulb = keyH == 0 || keyH >= 72;
 
         for (int r = 0; r < rows; r++) {
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
             for (int col = 0; col < cols; col++) {
                 int i = r * cols + col;
-                RemoteViews k = new RemoteViews(pkg, R.layout.widget_key);
+                RemoteViews k = new RemoteViews(pkg, square ? R.layout.widget_key_sq : R.layout.widget_key);
+                if (square) {
+                    k.setViewLayoutWidth(R.id.key, side, TypedValue.COMPLEX_UNIT_DIP);
+                    k.setViewLayoutHeight(R.id.key, side, TypedValue.COMPLEX_UNIT_DIP);
+                }
                 if (i >= n) {
                     k.setViewVisibility(R.id.key, View.INVISIBLE);       // keeps the keys of the last row the same width
                     row.addView(R.id.row, k);
@@ -192,11 +205,14 @@ public class GlassLightsWidget extends AppWidgetProvider {
     private static void paintKey(RemoteViews k, Prefs.Widget w, boolean lit, float unused) {
         k.setViewVisibility(R.id.lit, lit ? View.VISIBLE : View.GONE);
         k.setViewVisibility(R.id.glass, lit ? View.GONE : View.VISIBLE);
+        k.setViewVisibility(R.id.rim, lit ? View.GONE : View.VISIBLE);         // a lit key has its own amber edge
         k.setInt(R.id.glass, "setColorFilter", w.tint == Prefs.TINT_SMOKE ? 0xFF141A2E : 0xFFFFFFFF);
         k.setInt(R.id.glass, "setImageAlpha", Math.round(Math.max(5, Math.min(90, w.opacity)) * 2.55f));
-        k.setViewVisibility(R.id.text_glass, lit ? View.GONE : View.VISIBLE);
-        k.setViewVisibility(R.id.text_lit, lit ? View.VISIBLE : View.GONE);
-        k.setInt(R.id.bulb, "setColorFilter", lit ? DARK_INK : LIGHT_INK);
+        // a lit key is still see-through, so its words stay white with their shadow; the bulb and "On" glow amber
+        k.setViewVisibility(R.id.text_glass, View.VISIBLE);
+        k.setViewVisibility(R.id.text_lit, View.GONE);
+        k.setInt(R.id.bulb, "setColorFilter", lit ? GLOW : LIGHT_INK);
+        k.setTextColor(R.id.state, lit ? GLOW : LIGHT_INK);
     }
 
     /** Both sets of words get the text; the key shows the shadowed white set on glass and the plain dark set when lit. */

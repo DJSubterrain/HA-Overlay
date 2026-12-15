@@ -113,3 +113,7 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.10.1
 - Android: the words on a lit (amber) button are sharp now. The dark shadow that helps white words stand out on glass is no longer drawn under the dark words of a lit button.
+
+## 2.10.2
+- Android: a lit button now looks lit rather than solid: still glass, warmed through, with the light glowing from the bulb and an amber edge.
+- Android: square buttons (on by default, Android 12 and later), and your own name for each button, or "Use room names" to fill them in from your Home Assistant areas.

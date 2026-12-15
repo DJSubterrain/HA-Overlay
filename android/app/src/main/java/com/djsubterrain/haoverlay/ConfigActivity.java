@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.EditText;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -29,6 +32,7 @@ public class ConfigActivity extends Activity {
     private LinearLayout col;
     private LinearLayout list;
     private TextView order;
+    private LinearLayout namesBox;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -96,7 +100,19 @@ public class ConfigActivity extends Activity {
             }
         }).start();
 
+        Ui.heading(this, col, "Names");
+        Ui.note(this, col, "What each button says. Leave one empty to use its name from Home Assistant.");
+        namesBox = new LinearLayout(this);
+        namesBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(namesBox);
+        Ui.button(this, col, "Use room names", this::useRoomNames);
+
         Ui.heading(this, col, "Layout");
+        CheckBox sq = new CheckBox(this);
+        sq.setText("Square buttons");
+        sq.setChecked(w.square);
+        sq.setOnCheckedChangeListener((v, on) -> w.square = on);
+        col.addView(sq);
         RadioGroup cols = new RadioGroup(this);
         String[] colNames = {"All in one row (up to 4)", "1 a row", "2 a row", "3 a row", "4 a row"};
         for (int i = 0; i < colNames.length; i++) {
@@ -145,6 +161,7 @@ public class ConfigActivity extends Activity {
 
         Ui.button(this, col, "Save", this::save);
         showOrder();
+        showNames();
     }
 
     private void fill(List<String[]> all) {
@@ -181,9 +198,72 @@ public class ConfigActivity extends Activity {
                     chosen.add(e[0]);
                 }
                 showOrder();
+                showNames();
             });
             list.addView(cb);
         }
+        showNames();             // the names from Home Assistant are known now
+        showOrder();
+    }
+
+    /** One name box for each chosen light, in their order. */
+    private void showNames() {
+        if (namesBox == null) {
+            return;
+        }
+        namesBox.removeAllViews();
+        for (String id : chosen) {
+            String friendly = Prefs.friendly(this, id);
+            String current = names.get(id);
+            EditText e = Ui.field(this, namesBox, friendly == null ? id : friendly, current == null ? "" : current, false);
+            e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            e.setHint(friendly == null ? id : friendly);
+            e.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+
+                @Override
+                public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    names.put(id, s.toString().trim());
+                }
+            });
+        }
+    }
+
+    /** Fills each name with the room (area) the light is in, in Home Assistant. */
+    private void useRoomNames() {
+        if (chosen.isEmpty()) {
+            Toast.makeText(this, "Tick some lights first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<String> ids = new ArrayList<>(chosen);
+        new Thread(() -> {
+            int found = 0;
+            String error = null;
+            for (String id : ids) {
+                try {
+                    String area = Ha.areaName(this, id);
+                    if (!area.isEmpty()) {
+                        names.put(id, area);
+                        found++;
+                    }
+                } catch (Exception e) {
+                    error = e.getMessage();
+                }
+            }
+            final int f = found;
+            final String err = error;
+            runOnUiThread(() -> {
+                showNames();
+                showOrder();
+                Toast.makeText(this, err != null && f == 0 ? "Could not read the rooms: " + err
+                        : f == ids.size() ? "Room names filled in." : f + " of " + ids.size()
+                        + " have a room in Home Assistant; the others keep their names.", Toast.LENGTH_LONG).show();
+            });
+        }).start();
     }
 
     private void showOrder() {
