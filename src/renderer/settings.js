@@ -83,6 +83,8 @@ const CHIP_LABELS = { all: 'All', lights: 'Lights', switches: 'Switches', scenes
   setupTimers();
   setupMedia();
   setupControlsWindow();
+  setupNotifications();
+  setupHistory();
 
   $('testConn').onclick = () => loadEntities(true);
   $('tokenHelp').onclick = (e) => { e.preventDefault(); api.send('app:openExternal', ($('haUrl').value || S.haUrl).replace(/\/+$/, '') + '/profile/security'); };
@@ -172,6 +174,10 @@ async function loadEntities(fromButton) {
     out.textContent = `Connected – ${entities.length} entities found.`;
     fillDatalist('eventList', entities.filter((e) => /^(event|binary_sensor)\./.test(e.entity_id)));
     fillDatalist('cameraList', entities.filter((e) => e.domain === 'camera'));
+    fillDatalist('stillList', entities.filter((e) => e.domain === 'camera' || e.domain === 'image'));
+    fillDatalist('alertEntityList', entities.filter((e) => !['automation', 'script', 'scene', 'update', 'button', 'zone', 'conversation', 'tts', 'stt', 'wake_word'].includes(e.domain)));
+    fillDatalist('parcelList', parcelSensors());
+    renderAlerts();
     loadTimerSources();
     renderMedia();
     renderControls();
@@ -221,7 +227,9 @@ function renderCams() {
         <select data-live>
           <option value="auto"${c.live !== 'pictures' ? ' selected' : ''}>Live video, or pictures if it can't</option>
           <option value="pictures"${c.live === 'pictures' ? ' selected' : ''}>Pictures only, every 3 seconds</option>
-        </select></label>`;
+        </select></label>
+      <label class="row"><span class="lbl">Picture for History<small>Optional – a camera or image entity that gives a real still when it rings (battery cameras often only give one this way)</small></span>
+        <input data-k="still" list="stillList" spellcheck="false" placeholder="Same as the camera" value="${esc(c.still || '')}"></label>`;
     card.querySelector('[data-live]').addEventListener('change', (e) => { c.live = e.target.value; markDirty(); });
     card.querySelector('[data-chime]').addEventListener('change', (e) => { c.chime = e.target.value; markDirty(); });
     card.querySelector('[data-play]').addEventListener('click', () => {
@@ -1025,6 +1033,239 @@ function renderUpdate(u) {
   }
 }
 
+// --------------------------------------------------------------------------- notifications
+
+let phoneServices = null; // notify services of the Home Assistant app on phones
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// What on/off mean for common kinds of binary sensor.
+const BINARY_WORDS = {
+  door: ['Opened', 'Closed'], window: ['Opened', 'Closed'], opening: ['Opened', 'Closed'], garage_door: ['Opened', 'Closed'],
+  motion: ['Motion detected', 'Motion cleared'], occupancy: ['Occupied', 'Clear'], presence: ['Home', 'Away'],
+  moisture: ['Wet', 'Dry'], smoke: ['Smoke detected', 'Clear'], problem: ['Problem', 'OK'], running: ['Running', 'Not running'],
+  plug: ['Plugged in', 'Unplugged'], power: ['Power on', 'Power off'], battery: ['Low', 'Normal'], lock: ['Unlocked', 'Locked'],
+};
+
+const parcelSensors = () => entities.filter((e) => e.domain === 'sensor' && /^sensor\.(mail_|.*(parcel|package|deliver))/.test(e.entity_id) && (e.state === '' || !Number.isNaN(Number(e.state))));
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+function setupNotifications() {
+  if (!Array.isArray(S.alerts)) S.alerts = [];
+  const add = (a) => {
+    S.alerts.push({ id: newId(), name: '', entity_id: '', when: 'to', to: '', title: '', message: '', phone: [], always: false, enabled: true, ...a });
+    renderAlerts();
+    markDirty();
+    const cards = document.querySelectorAll('#alertList .alert-card');
+    if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  $('addParcel').onclick = () => {
+    const first = parcelSensors()[0];
+    add({ name: 'Parcel updates', entity_id: first ? first.entity_id : '', when: 'up', title: 'Parcel update', message: '{name}: {state}' });
+    if (!first) { $('alertNote').className = 'note warn'; $('alertNote').textContent = 'No parcel sensors found – the Mail and Packages integration adds them. Pick any count sensor instead.'; }
+  };
+  $('addAppliance').onclick = () => add({ name: 'Washing machine finished', title: '{name}', message: 'Finished' });
+  $('addAlert').onclick = () => add({});
+
+  $('haMessages').checked = S.haMessages !== false;
+  $('haMessages').onchange = (e) => { S.haMessages = e.target.checked; markDirty(); };
+  api.invoke('alerts:computerName').then((host) => {
+    $('eventExample').textContent = `action: event.fire\ndata:\n  event_type: ha_overlay_notify\n  event_data:\n    title: Washing machine\n    message: It's finished\n    image: camera.front_door   # optional\n    computer: ${host}   # optional – only this PC\n    important: false    # true shows during Do not disturb`;
+  });
+
+  // Do not disturb
+  const d = S.dnd;
+  $('dndEnabled').checked = !!d.enabled;
+  $('dndFrom').value = d.from;
+  $('dndTo').value = d.to;
+  $('dndRings').checked = d.holdRings !== false;
+  $('dndAlerts').checked = d.holdAlerts !== false;
+  $('dndPhone').checked = !!d.holdPhone;
+  $('dndEnabled').onchange = (e) => { d.enabled = e.target.checked; renderDnd(); markDirty(); };
+  $('dndFrom').onchange = (e) => { d.from = e.target.value || d.from; renderDnd(); markDirty(); };
+  $('dndTo').onchange = (e) => { d.to = e.target.value || d.to; renderDnd(); markDirty(); };
+  $('dndRings').onchange = (e) => { d.holdRings = e.target.checked; markDirty(); };
+  $('dndAlerts').onchange = (e) => { d.holdAlerts = e.target.checked; markDirty(); };
+  $('dndPhone').onchange = (e) => { d.holdPhone = e.target.checked; markDirty(); };
+  api.on('settings:dnd', (nd) => { d.until = nd.until; renderDnd(); });
+  renderDnd();
+  renderAlerts();
+}
+
+function renderDnd() {
+  const d = S.dnd;
+  $('dndDays').innerHTML = '';
+  [1, 2, 3, 4, 5, 6, 0].forEach((n) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (d.days.includes(n) ? ' on' : '');
+    b.textContent = DAYS[n];
+    b.disabled = !d.enabled;
+    b.onclick = () => {
+      d.days = d.days.includes(n) ? d.days.filter((x) => x !== n) : [...d.days, n].sort();
+      if (!d.days.length) d.days = [n];
+      renderDnd();
+      markDirty();
+    };
+    $('dndDays').appendChild(b);
+  });
+  for (const id of ['dndFrom', 'dndTo']) $(id).disabled = !d.enabled;
+  const now = new Date();
+  const paused = d.until > now.getTime();
+  $('dndNow').textContent = paused
+    ? `Paused from the tray until ${new Date(d.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    : d.enabled ? `Quiet ${d.from}–${d.to}. Pause it any time from the tray menu.` : 'Off. You can also pause notifications for an hour from the tray menu.';
+}
+
+async function loadPhones() {
+  if (phoneServices) return phoneServices;
+  try { phoneServices = await api.invoke('alerts:phones'); } catch { phoneServices = []; }
+  return phoneServices;
+}
+
+/** The states this alert's entity can change to, for the "Changes to" menu. */
+function stateChoices(e) {
+  if (!e) return null;
+  if (e.options && e.options.length) return e.options.map((o) => [o, o.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())]);
+  const d = e.domain;
+  if (['binary_sensor', 'switch', 'input_boolean', 'light', 'fan'].includes(d)) {
+    const w = BINARY_WORDS[e.device_class] || ['On', 'Off'];
+    return [['on', w[0]], ['off', w[1]]];
+  }
+  if (d === 'lock') return [['unlocked', 'Unlocked'], ['locked', 'Locked'], ['jammed', 'Jammed']];
+  if (d === 'cover') return [['open', 'Open'], ['closed', 'Closed']];
+  if (d === 'person' || d === 'device_tracker') return [['home', 'Home'], ['not_home', 'Away']];
+  if (d === 'media_player') return [['playing', 'Playing'], ['paused', 'Paused'], ['idle', 'Idle'], ['off', 'Off']];
+  if (d === 'vacuum') return [['cleaning', 'Cleaning'], ['docked', 'Docked'], ['returning', 'Returning'], ['error', 'Error']];
+  return null;
+}
+
+async function renderAlerts() {
+  const box = $('alertList');
+  if (!box) return;
+  const phones = await loadPhones();
+  box.innerHTML = '';
+  if (!S.alerts.length) box.innerHTML = '<div class="empty">No alerts yet – add one below.</div>';
+  S.alerts.forEach((a, i) => {
+    const e = entityMap.get(a.entity_id);
+    const choices = stateChoices(e);
+    const icon = a.when === 'up' ? UI_ICONS.parcel : /wash|dry|dish/i.test(a.name + a.entity_id) ? UI_ICONS.washer : UI_ICONS.bell;
+    const card = document.createElement('div');
+    card.className = 'cam-card alert-card' + (a.enabled ? '' : ' off');
+    const toField = choices
+      ? `<select data-k="to"><option value="">Choose…</option>${choices.map(([v, l]) => `<option value="${esc(v)}"${v === a.to ? ' selected' : ''}>${esc(l)}</option>`).join('')}${a.to && !choices.some(([v]) => v === a.to) ? `<option value="${esc(a.to)}" selected>${esc(a.to)}</option>` : ''}</select>`
+      : `<input data-k="to" spellcheck="false" placeholder="${esc(e && e.state && Number.isNaN(Number(e.state)) ? e.state : 'finished')}" value="${esc(a.to)}">`;
+    card.innerHTML = `
+      <div class="cam-head">
+        <span class="badge">${svgIcon(icon)}</span>
+        <b>${esc(a.name || (e && e.name) || 'New alert')}</b>
+        <span class="spacer"></span>
+        <button class="btn" data-a="test" title="Send it now as a test">Test</button>
+        <input type="checkbox" class="switch" data-a="enabled" title="On or off" ${a.enabled ? 'checked' : ''}>
+        <button class="mini del" data-a="del" title="Remove">${svgIcon(UI_ICONS.del)}</button>
+      </div>
+      <label class="row"><span class="lbl">Name</span><input data-k="name" maxlength="60" placeholder="Washing machine finished" value="${esc(a.name)}"></label>
+      <label class="row"><span class="lbl">Device or sensor<small>${a.when === 'up' ? 'A count – e.g. the Mail and Packages "in transit" or "delivered" sensors' : 'For an appliance, its state or programme sensor'}</small></span>
+        <input data-k="entity_id" list="${a.when === 'up' ? 'parcelList' : 'alertEntityList'}" spellcheck="false" placeholder="sensor.washing_machine_status" value="${esc(a.entity_id)}"></label>
+      <div class="row"><span class="lbl">Tell me when it</span>
+        <div class="inline wrap">
+          <select data-k="when">
+            <option value="to"${a.when === 'to' ? ' selected' : ''}>changes to</option>
+            <option value="up"${a.when === 'up' ? ' selected' : ''}>goes up (a count)</option>
+            <option value="any"${a.when === 'any' ? ' selected' : ''}>changes at all</option>
+          </select>
+          ${a.when === 'to' ? toField : ''}
+        </div></div>
+      <label class="row"><span class="lbl">Title<small>{name} = the device's name, {state} = what it changed to</small></span><input data-k="title" maxlength="120" placeholder="{name}" value="${esc(a.title)}"></label>
+      <label class="row"><span class="lbl">Message</span><input data-k="message" maxlength="300" placeholder="{name}: {state}" value="${esc(a.message)}"></label>
+      <div class="row"><span class="lbl">Also send to phones<small>Through the Home Assistant app on the phone</small></span>
+        <div class="phones">${phones.length ? phones.map((p) => `<button class="chip${a.phone.includes(p) ? ' on' : ''}" data-phone="${esc(p)}">${esc(p.replace(/^mobile_app_/, '').replace(/_/g, ' '))}</button>`).join('') : '<span class="note">No phones with the Home Assistant app found</span>'}</div></div>
+      ${a.phone.length ? `<label class="row switch-row"><span class="lbl">Send to phones even when this computer is off<small>Adds an automation to Home Assistant (named “HA Overlay – ${esc(a.name || 'alert')}”) that sends it instead. Removing the alert or turning this off removes the automation.</small></span><input type="checkbox" class="switch" data-a="always" ${a.always ? 'checked' : ''}></label>` : ''}
+      <div class="row hidden" data-msgrow><span class="lbl"></span><span class="note" data-msg></span></div>`;
+    card.querySelectorAll('[data-k]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+      a[el.dataset.k] = el.value.trim();
+      markDirty();
+      if (el.dataset.k === 'when' || (el.dataset.k === 'entity_id' && entityMap.has(a.entity_id))) renderAlerts();
+    }));
+    card.querySelectorAll('[data-phone]').forEach((b) => b.addEventListener('click', () => {
+      const p = b.dataset.phone;
+      a.phone = a.phone.includes(p) ? a.phone.filter((x) => x !== p) : [...a.phone, p];
+      if (!a.phone.length) a.always = false;
+      renderAlerts();
+      markDirty();
+    }));
+    card.querySelector('[data-a="enabled"]').addEventListener('change', (ev) => { a.enabled = ev.target.checked; card.classList.toggle('off', !a.enabled); markDirty(); });
+    const always = card.querySelector('[data-a="always"]');
+    if (always) always.addEventListener('change', (ev) => { a.always = ev.target.checked; markDirty(); });
+    card.querySelector('[data-a="del"]').addEventListener('click', () => { S.alerts.splice(i, 1); renderAlerts(); markDirty(); });
+    card.querySelector('[data-a="test"]').addEventListener('click', async () => {
+      const row = card.querySelector('[data-msgrow]');
+      const m = card.querySelector('[data-msg]');
+      row.classList.remove('hidden');
+      if (!a.entity_id || (a.when === 'to' && !a.to)) { m.className = 'note bad'; m.textContent = 'Choose the device and what it changes to first.'; return; }
+      await api.invoke('alerts:test', a);
+      m.className = 'note ok';
+      m.textContent = a.phone.length ? 'Sent to this computer and the phones.' : 'Sent to this computer.';
+    });
+    box.appendChild(card);
+  });
+}
+
+// --------------------------------------------------------------------------- history
+
+let histFilter = 'all';
+const histPics = new Map();
+
+function setupHistory() {
+  $('historyKeep').checked = S.historyKeep !== false;
+  $('historyKeep').onchange = (e) => { S.historyKeep = e.target.checked; markDirty(); };
+  const seg = $('histFilter');
+  [['all', 'All'], ['ring', 'Rings'], ['alert', 'Alerts'], ['message', 'Messages']].forEach(([v, l]) => {
+    const b = document.createElement('button');
+    b.textContent = l;
+    b.dataset.v = v;
+    b.onclick = () => { histFilter = v; renderHistory(); };
+    seg.appendChild(b);
+  });
+  $('histClear').onclick = async () => { if (await api.invoke('history:clear')) renderHistory(); };
+  api.on('history:changed', () => renderHistory());
+  renderHistory();
+  // Opening History counts as having seen the missed rings.
+  const sec = $('history');
+  new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) api.send('history:seen'); }, { threshold: 0.2 }).observe(sec);
+}
+
+async function renderHistory() {
+  const list = await api.invoke('history:list');
+  [...$('histFilter').children].forEach((b) => b.classList.toggle('on', b.dataset.v === histFilter));
+  const shown = list.filter((e) => histFilter === 'all' || e.kind === histFilter);
+  const box = $('histList');
+  box.innerHTML = '';
+  $('histClear').disabled = !list.length;
+  if (!shown.length) {
+    box.innerHTML = `<div class="hist-empty">${list.length ? 'Nothing of this kind yet.' : 'Nothing yet. Rings, alerts and messages will appear here.'}</div>`;
+    return;
+  }
+  const icon = { ring: UI_ICONS.doorbell, alert: UI_ICONS.bell, message: UI_ICONS.message };
+  const when = (ts) => new Date(ts).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  for (const e of shown.slice(0, 300)) {
+    const row = document.createElement('div');
+    row.className = 'hist-item';
+    row.innerHTML = `
+      <div class="pic">${svgIcon(icon[e.kind] || UI_ICONS.bell)}</div>
+      <div><div class="t">${esc(e.title)}${e.missed ? '<span class="tag-missed">missed</span>' : ''}</div>
+        ${e.message ? `<div class="m">${esc(e.message)}</div>` : ''}
+        <div class="when">${esc(when(e.ts))}</div></div>
+      <button class="mini del" title="Remove">${svgIcon(UI_ICONS.del)}</button>`;
+    row.querySelector('.del').onclick = async () => { await api.invoke('history:remove', e.id); };
+    if (e.image) {
+      const pic = row.querySelector('.pic');
+      const set = (d) => { if (d) { pic.style.backgroundImage = `url("${d}")`; pic.innerHTML = ''; } };
+      if (histPics.has(e.id)) set(histPics.get(e.id));
+      else api.invoke('history:image', e.id).then((d) => { histPics.set(e.id, d); set(d); });
+    }
+    box.appendChild(row);
+  }
+}
+
 // --------------------------------------------------------------------------- quick controls window
 
 function setupControlsWindow() {
@@ -1216,6 +1457,10 @@ async function save() {
     msg.textContent = failed.length
       ? `Saved, but the ${failed.join(', ')} shortcut${failed.length > 1 ? 's' : ''} couldn’t be registered (another app may use ${failed.length > 1 ? 'them' : 'it'}).`
       : 'Saved';
+    if (r.automationProblems && r.automationProblems.length) {
+      msg.className = 'note bad';
+      msg.textContent = 'Saved, but Home Assistant wouldn’t take a phone alert automation: ' + r.automationProblems.join('; ');
+    }
     if (!entities.length && S.hasToken) loadEntities(false);
   } catch (e) {
     msg.className = 'note bad';

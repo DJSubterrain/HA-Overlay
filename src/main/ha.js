@@ -246,8 +246,25 @@ class HaClient extends EventEmitter {
     });
   }
 
+  /** Home Assistant's REST API (for what the websocket has no command for, like automation config). */
+  async rest(method, apiPath, body) {
+    const res = await fetch(this.base + apiPath, {
+      method,
+      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!res.ok) throw new Error((data && data.message) || `Home Assistant returned ${res.status}`);
+    return data;
+  }
+
   async snapshot(cameraEntity) {
-    const res = await fetch(`${this.base}/api/camera_proxy/${cameraEntity}`, {
+    // Image entities (image.*) have their own proxy.
+    const kind = String(cameraEntity).startsWith('image.') ? 'image_proxy' : 'camera_proxy';
+    const res = await fetch(`${this.base}/api/${kind}/${cameraEntity}`, {
       headers: { Authorization: `Bearer ${this.token}` },
       signal: AbortSignal.timeout(15000),
     });

@@ -289,3 +289,22 @@ input.num { width: 90px; }
 #mediaSwatches .sw { width: 22px; height: 22px; }
 .wall-thumb { width: 96px; height: 54px; border-radius: 8px; background: var(--panel-2) center / cover no-repeat; border: 1px solid var(--line-2); flex: none; }
 .row.off { opacity: .45; pointer-events: none; }
+
+/* Notifications and History */
+.subhead { font-size: 15px; margin: 22px 0 8px; }
+.inline.wrap { flex-wrap: wrap; }
+pre.code { margin: 0; background: #0b0e13; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; white-space: pre; overflow-x: auto; max-width: 460px; user-select: text; }
+.alert-card .cam-head .badge { color: var(--accent); }
+.alert-card .phones { display: flex; flex-wrap: wrap; gap: 6px; }
+.alert-card.off { opacity: .6; }
+.hist { display: flex; flex-direction: column; gap: 8px; }
+.hist-item { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.hist-item .pic { width: 96px; height: 60px; border-radius: 8px; background: #0b0e13 center / cover no-repeat; display: grid; place-items: center; color: var(--muted); }
+.hist-item .pic svg { width: 24px; height: 24px; fill: currentColor; opacity: .6; }
+.hist-item .t { font-weight: 600; }
+.hist-item .m { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.hist-item .when { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.tag-missed { display: inline-block; margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, #ffcf6e 22%, transparent); color: #ffcf6e; font-weight: 600; vertical-align: 1px; }
+.hist-empty { color: var(--muted); padding: 18px 4px; }
+.cams > .empty { color: var(--muted); padding: 14px 4px; }
+.alert-card .cam-head .btn { padding: 4px 10px; font-size: 12px; }

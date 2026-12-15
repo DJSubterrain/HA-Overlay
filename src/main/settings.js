@@ -68,6 +68,16 @@ const DEFAULTS = {
     placement: { displayId: null, x: -1, y: -1 }, // -1/-1 = top-right corner
   },
 
+  // Alerts: desktop (and phone) notifications when something changes.
+  // [{ id, name, entity_id, when: 'to'|'up'|'any', to, title, message, phone: [notify service], always, enabled }]
+  alerts: [],
+  // Messages Home Assistant automations send with the ha_overlay_notify event.
+  haMessages: true,
+  // Do not disturb: hold back popups, chimes and desktop alerts at these times (they go into History).
+  dnd: { enabled: false, from: '22:00', to: '07:00', days: [0, 1, 2, 3, 4, 5, 6], until: 0, holdRings: true, holdAlerts: true, holdPhone: false },
+  // History of rings, alerts and messages.
+  historyKeep: true,
+
   // Media player panel: what's playing on Home Assistant media players, with its controls.
   media: {
     players: [],          // media_player entity ids to offer, in order
@@ -119,12 +129,15 @@ function merge(base, extra) {
     aspect: Array.isArray(c.aspect) && c.aspect.length === 2 && c.aspect[0] > 0 ? c.aspect : [3, 4],
     chime: c.chime || 'default',
     live: c.live === 'pictures' ? 'pictures' : 'auto',
+    still: c.still || '', // picture for History (a camera.* or image.* that gives real stills)
   }));
   for (const k of ['cameraEntity', 'chimeEntity', 'title', 'aspect']) delete out[k];
   out.timers = { ...base.timers, ...(extra.timers || {}) };
   out.timers.placement = { ...base.timers.placement, ...((extra.timers || {}).placement || {}) };
   if (!Array.isArray(out.timers.sources)) out.timers.sources = [];
   out.controlsPlacement = { ...base.controlsPlacement, ...(extra.controlsPlacement || {}) };
+  out.dnd = { ...base.dnd, ...(extra.dnd || {}) };
+  if (!Array.isArray(out.alerts)) out.alerts = [];
   out.media = { ...base.media, ...(extra.media || {}) };
   out.media.placement = { ...base.media.placement, ...((extra.media || {}).placement || {}) };
   out.media.wallpaper = { ...base.media.wallpaper, ...((extra.media || {}).wallpaper || {}) };

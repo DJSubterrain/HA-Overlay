@@ -12,6 +12,9 @@ const { Updater, EVERY_HOURS } = require('./updater');
 const sounds = require('./sounds');
 const { TimerWatcher } = require('./timers');
 const media = require('./media');
+const alerts = require('./alerts');
+const history = require('./history');
+const os = require('os');
 const wallpapers = require('./wallpapers');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
@@ -138,6 +141,7 @@ function watchList() {
     ...settings.controls.map((c) => c.entity_id),
     ...timers.watched(),
     ...((settings.media && settings.media.players) || []),
+    ...(settings.alerts || []).filter((a) => a.enabled).map((a) => a.entity_id),
   ].filter(Boolean);
 }
 
@@ -163,9 +167,12 @@ function startHa() {
     await timers.discover();
     if (ha) await ha.setWatch(watchList());
     timers.refreshAll();
+    // Messages that Home Assistant automations send to the desktop.
+    if (ha) ha.subscribe({ type: 'subscribe_events', event_type: 'ha_overlay_notify' }, onHaMessage).catch(() => {});
   });
   ha.on('state', (id, st, changed) => {
     timers.onState(id, st, changed);
+    checkAlerts(id, st, changed);
     if (changed && !['unavailable', 'unknown', ''].includes(st.state)) {
       settings.cameras.forEach((c, i) => {
         if (c.trigger !== id || !c.camera) return;
@@ -477,9 +484,148 @@ function hideOverlay() {
 
 function ring(i = 0) {
   const s = settings;
-  if (!camOf(s, i).camera) return;
-  showOverlay('ring', s, { showCamera: true, showControls: !!s.showControlsOnRing, camIndex: i });
+  const cam = camOf(s, i);
+  if (!cam.camera) return;
+  const held = quiet() && s.dnd.holdRings;
+  if (!held) showOverlay('ring', s, { showCamera: true, showControls: !!s.showControlsOnRing, camIndex: i });
+  // Into History, with a picture: the camera's "picture for history" if set (a still that works
+  // for battery cameras), else the camera itself.
+  if (s.historyKeep) {
+    const e = history.add({ kind: 'ring', title: cam.title || 'Doorbell', message: held ? 'Rang during Do not disturb' : '', missed: held, source: cam.camera });
+    const pic = cam.still || cam.camera;
+    if (ha) setTimeout(() => ha && ha.snapshot(pic).then((d) => history.setImage(e.id, d)).catch(() => {}), held ? 0 : 1500);
+  }
+  if (held) buildTrayMenu();
 }
+
+// ---------------------------------------------------------------------------- alerts, messages, Do not disturb
+
+const quiet = () => alerts.isQuiet(settings.dnd);
+const alertPrev = new Map(); // entity -> last state seen, to know what it changed from
+
+function checkAlerts(id, st, changed) {
+  const rules = (settings.alerts || []).filter((r) => r.enabled && r.entity_id === id);
+  if (!rules.length) return;
+  const old = alertPrev.get(id);
+  alertPrev.set(id, st.state);
+  // The first state after (re)connecting only sets the starting point.
+  if (!changed || old === undefined) return;
+  for (const r of rules) {
+    if (alerts.matches(r, old, st.state)) fireAlert(r, st, old);
+  }
+}
+
+function fireAlert(rule, st, old, { test = false } = {}) {
+  const name = (st && st.attributes && st.attributes.friendly_name) || rule.name || rule.entity_id;
+  const w = alerts.words(rule, name, st, old);
+  const held = !test && quiet();
+  if (settings.historyKeep && !test) history.add({ kind: 'alert', title: w.title, message: w.message, source: rule.entity_id, missed: held && settings.dnd.holdAlerts });
+  if (!(held && settings.dnd.holdAlerts)) desktopToast(w.title, w.message, null);
+  // Phones: sent from here unless Home Assistant's own automation does it (works when the PC is off).
+  if (rule.phone.length && (test || !rule.always) && !(held && settings.dnd.holdPhone) && ha) {
+    for (const svc of rule.phone) {
+      ha.call({ type: 'call_service', domain: 'notify', service: svc, service_data: { title: w.title, message: w.message } }).catch(() => {});
+    }
+  }
+  return w;
+}
+
+/**
+ * A message from a Home Assistant automation: event ha_overlay_notify with
+ * title, message, optional image (a camera.* or image.* entity), computer (only this PC, by name)
+ * and important (shown even during Do not disturb).
+ */
+function onHaMessage(ev) {
+  if (!settings.haMessages) return;
+  const d = (ev && ev.data) || {};
+  if (d.computer && String(d.computer).toLowerCase() !== os.hostname().toLowerCase()) return;
+  const title = String(d.title || 'Home Assistant').slice(0, 120);
+  const message = String(d.message || '').slice(0, 500);
+  const held = quiet() && settings.dnd.holdAlerts && !d.important;
+  const e = settings.historyKeep ? history.add({ kind: 'message', title, message, missed: held, source: 'automation' }) : null;
+  const pic = typeof d.image === 'string' && /^(camera|image)\.[a-z0-9_]+$/.test(d.image) ? d.image : '';
+  const show = (img) => { if (!held) desktopToast(title, message, img); };
+  if (pic && ha) {
+    ha.snapshot(pic).then((img) => { if (e) history.setImage(e.id, img); show(img); }).catch(() => show(null));
+  } else {
+    show(null);
+  }
+}
+
+/** A desktop notification; clicking it opens History. */
+function desktopToast(title, body, image) {
+  if (!Notification.isSupported()) return;
+  let icon;
+  try { if (image) icon = nativeImage.createFromDataURL(image).resize({ width: 256 }); } catch {}
+  const n = new Notification({ title, body, icon: icon || path.join(ASSETS, 'icon.png') });
+  n.on('click', () => openSettings('history'));
+  n.show();
+}
+
+// Keep the phone automations ("even when this PC is off") in step with the alerts.
+async function syncAlertAutomations(before, after) {
+  if (!ha) return [];
+  const problems = [];
+  const want = new Map(after.filter((r) => r.enabled && r.always && r.phone.length).map((r) => [r.id, r]));
+  for (const r of before) {
+    if ((r.always && r.phone.length) && !want.has(r.id)) {
+      try { await ha.rest('DELETE', `/api/config/automation/config/${alerts.automationId(r)}`); } catch {}
+    }
+  }
+  for (const r of want.values()) {
+    const st = ha.states[r.entity_id];
+    const name = (st && st.attributes && st.attributes.friendly_name) || r.name || r.entity_id;
+    try {
+      await ha.rest('POST', `/api/config/automation/config/${alerts.automationId(r)}`, alerts.automationFor(r, name));
+    } catch (e) {
+      problems.push(`${r.name || r.entity_id}: ${(e && e.message) || e}`);
+    }
+  }
+  return problems;
+}
+
+ipcMain.handle('alerts:test', (_e, rule) => {
+  const [r] = cleanAlerts([rule]);
+  if (!r) return { ok: false };
+  const st = (ha && ha.states[r.entity_id]) || { state: r.to || 'on', attributes: {} };
+  const shown = r.when === 'to' ? { ...st, state: r.to } : st;
+  fireAlert(r, shown, st.state, { test: true });
+  return { ok: true };
+});
+ipcMain.handle('alerts:phones', async () => {
+  if (!ha || !ha.connected) return [];
+  const all = await ha.call({ type: 'get_services' });
+  return Object.keys((all && all.notify) || {}).filter((s) => s.startsWith('mobile_app_')).sort();
+});
+ipcMain.handle('alerts:computerName', () => os.hostname());
+ipcMain.handle('history:list', () => history.list());
+ipcMain.handle('history:image', (_e, id) => history.image(id));
+ipcMain.handle('history:remove', (_e, id) => { history.remove(String(id)); buildTrayMenu(); return true; });
+ipcMain.handle('history:clear', async () => {
+  const r = await dialog.showMessageBox(settingsWin, {
+    type: 'question', buttons: ['Clear history', 'Cancel'], defaultId: 1, cancelId: 1,
+    title: 'Clear history', message: 'Clear the whole history?', detail: 'Every ring, alert and message and their pictures are deleted. This can’t be undone.',
+  });
+  if (r.response !== 0) return false;
+  history.clear();
+  buildTrayMenu();
+  return true;
+});
+ipcMain.on('history:seen', () => { history.markSeen(); buildTrayMenu(); });
+history.onChange(() => send(settingsWin, 'history:changed'));
+
+function pauseDnd(ms) {
+  settings.dnd.until = ms ? Date.now() + ms : 0;
+  store.save(settings);
+  buildTrayMenu();
+  send(settingsWin, 'settings:dnd', settings.dnd);
+}
+// The tray shows whether it's quiet; check once a minute so it follows the schedule.
+let lastQuiet = null;
+setInterval(() => {
+  const q = quiet();
+  if (q !== lastQuiet) { lastQuiet = q; buildTrayMenu(); }
+}, 60000).unref?.();
 
 ipcMain.on('overlay:switchCamera', (_e, delta) => {
   if (!ov.visible || !ov.showCamera) return;
@@ -1203,10 +1349,30 @@ ipcMain.handle('settings:entities', async (_e, { haUrl, token: t }) => {
     state: st.state,
     icon: controls.iconFor(st.entity_id, st),
     controllable: !!controls.KINDS[controls.domainOf(st.entity_id)],
+    // For alerts: the states it can have, and what kind of thing it is.
+    options: Array.isArray(st.attributes && st.attributes.options) ? st.attributes.options.slice(0, 40).map(String) : undefined,
+    device_class: (st.attributes && st.attributes.device_class) || undefined,
+    unit: (st.attributes && st.attributes.unit_of_measurement) || undefined,
   })).sort((a, b) => a.name.localeCompare(b.name));
 });
 
 ipcMain.handle('settings:iconFor', (_e, { entity_id, icon }) => controls.iconFor(entity_id, null, icon));
+
+function cleanAlerts(list) {
+  const ent = /^[a-z_]+\.[a-z0-9_]+$/;
+  return (Array.isArray(list) ? list : []).filter((a) => a && ent.test(String(a.entity_id))).slice(0, 50).map((a) => ({
+    id: /^[a-z0-9]{4,24}$/.test(String(a.id)) ? String(a.id) : Math.random().toString(36).slice(2, 10),
+    name: String(a.name || '').slice(0, 60),
+    entity_id: String(a.entity_id),
+    when: ['to', 'up', 'any'].includes(a.when) ? a.when : 'to',
+    to: String(a.to ?? '').slice(0, 80),
+    title: String(a.title || '').slice(0, 120),
+    message: String(a.message || '').slice(0, 300),
+    phone: [...new Set((Array.isArray(a.phone) ? a.phone : []).filter((p) => /^mobile_app_[a-z0-9_]+$/.test(String(p))))],
+    always: !!a.always,
+    enabled: a.enabled !== false,
+  })).filter((a) => a.when !== 'to' || a.to);
+}
 
 function cleanSettings(incoming) {
   const s = store.merge(store.DEFAULTS, { ...settings, ...incoming });
@@ -1216,6 +1382,22 @@ function cleanSettings(incoming) {
     .map((c) => ({ entity_id: c.entity_id, name: String(c.name || '').slice(0, 40), icon: String(c.icon || '') }));
   s.controlsColumns = Math.max(1, Math.min(8, parseInt(s.controlsColumns, 10) || 4));
   s.controlsWindow = s.controlsWindow === 'separate' ? 'separate' : 'together';
+  s.alerts = cleanAlerts(s.alerts);
+  s.haMessages = s.haMessages !== false;
+  s.historyKeep = s.historyKeep !== false;
+  const dd = store.DEFAULTS.dnd;
+  const d = s.dnd || {};
+  const hhmm = (v, def) => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v).padStart(5, '0') : def);
+  s.dnd = {
+    enabled: !!d.enabled,
+    from: hhmm(d.from, dd.from),
+    to: hhmm(d.to, dd.to),
+    days: [...new Set((Array.isArray(d.days) ? d.days : dd.days).map(Number).filter((n) => n >= 0 && n <= 6))].sort(),
+    until: settings.dnd ? settings.dnd.until || 0 : 0, // set from the tray, not Settings
+    holdRings: d.holdRings !== false,
+    holdAlerts: d.holdAlerts !== false,
+    holdPhone: !!d.holdPhone,
+  };
   s.trayClick = ['camera', 'both', 'controls', 'media'].includes(s.trayClick) ? s.trayClick : 'both';
   const keyOk = (v) => typeof v === 'string' && v.length < 60;
   const seen = new Set();
@@ -1239,6 +1421,7 @@ function cleanSettings(incoming) {
     aspect: Array.isArray(c.aspect) && c.aspect[0] > 0 && c.aspect[1] > 0 ? [c.aspect[0], c.aspect[1]] : [3, 4],
     chime: typeof c.chime === 'string' ? c.chime : 'default',
     live: c.live === 'pictures' ? 'pictures' : 'auto',
+    still: /^(camera|image)\./.test(ent(c.still)) ? ent(c.still) : '',
   }));
   if (!s.cameras.length) s.cameras = JSON.parse(JSON.stringify(store.DEFAULTS.cameras));
   s.customSounds = (s.customSounds || []).slice(0, 12)
@@ -1309,8 +1492,9 @@ function cleanSettings(incoming) {
   return s;
 }
 
-ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, openAtLogin }) => {
+ipcMain.handle('settings:save', async (_e, { settings: incoming, token: newToken, openAtLogin }) => {
   const next = cleanSettings(incoming);
+  const alertsBefore = settings.alerts || [];
   if (newToken) store.setToken(next, newToken.trim());
 
   const reconnect = next.haUrl !== settings.haUrl || newToken || !ha;
@@ -1332,7 +1516,9 @@ ipcMain.handle('settings:save', (_e, { settings: incoming, token: newToken, open
   endTimerPreview();
   renderTimers();
   buildTrayMenu();
-  return { ok: true, hotkeyOk, failedHotkeys: failed };
+  const automationProblems = JSON.stringify(alertsBefore) === JSON.stringify(settings.alerts)
+    ? [] : await syncAlertAutomations(alertsBefore, settings.alerts);
+  return { ok: true, hotkeyOk, failedHotkeys: failed, automationProblems };
 });
 
 ipcMain.on('settings:test', (_e, incoming) => {
@@ -1665,6 +1851,20 @@ function buildTrayMenu() {
       click: () => toggleMedia(),
     },
     { type: 'separator' },
+    ...missedRingItems(),
+    {
+      label: quiet() ? 'Do not disturb – on' : 'Do not disturb',
+      submenu: [
+        { label: settings.dnd.until > Date.now() ? `Paused until ${new Date(settings.dnd.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : (quiet() ? 'Quiet hours now' : 'Off right now'), enabled: false },
+        { label: 'Pause for 1 hour', click: () => pauseDnd(3600e3) },
+        { label: 'Pause for 4 hours', click: () => pauseDnd(4 * 3600e3) },
+        { label: 'Resume now', enabled: settings.dnd.until > Date.now(), click: () => pauseDnd(0) },
+        { type: 'separator' },
+        { label: 'Quiet hours…', click: () => openSettings('notifications') },
+      ],
+    },
+    { label: 'History…', click: () => openSettings('history') },
+    { type: 'separator' },
     { label: 'Settings…', click: () => openSettings() },
     {
       label: u.status === 'checking' ? 'Checking for updates…' : 'Check for updates',
@@ -1677,6 +1877,21 @@ function buildTrayMenu() {
     { label: 'Quit HA Overlay', click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
+}
+
+/** Rings missed during Do not disturb, newest first, until History is opened. */
+function missedRingItems() {
+  const missed = history.missedRings();
+  if (!missed.length) return [];
+  const t = (ts) => new Date(ts).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return [{
+    label: `Missed rings (${missed.length})`,
+    submenu: [
+      ...missed.slice(0, 8).map((e) => ({ label: `${e.title} – ${t(e.ts)}`, click: () => openSettings('history') })),
+      { type: 'separator' },
+      { label: 'Show history…', click: () => openSettings('history') },
+    ],
+  }];
 }
 
 /** A click on the tray icon: opens what Settings › Shortcut says, or closes whatever's open. */

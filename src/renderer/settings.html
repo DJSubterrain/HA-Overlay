@@ -23,6 +23,8 @@
     <a href="#placement" data-ic="placement">Placement</a>
     <a href="#timers" data-ic="timer">Timers</a>
     <a href="#media" data-ic="media">Media player</a>
+    <a href="#notifications" data-ic="bell">Notifications</a>
+    <a href="#history" data-ic="history">History</a>
     <a href="#general" data-ic="general">Appearance</a>
     <a href="#about" data-ic="about">About</a>
   </nav>
@@ -86,6 +88,7 @@
     </div>
     <datalist id="eventList"></datalist>
     <datalist id="cameraList"></datalist>
+    <datalist id="stillList"></datalist>
   </section>
 
   <!-- Controls -->
@@ -324,6 +327,55 @@
         <div class="inline"><span id="mediaPos" class="note"></span><button id="mediaCorner" class="btn">Reset to corner</button><button id="mediaTry" class="btn primary">Show player</button></div>
       </div>
     </div>
+  </section>
+
+  <!-- Notifications -->
+  <section id="notifications" class="sec">
+    <h2>Notifications</h2>
+    <p class="lead">Get a desktop notification – and, if you like, one on your phone through the Home Assistant app – when something changes: a parcel update, the washing machine finishing, a door left open.</p>
+    <div id="alertList" class="cams"></div>
+    <div class="inline wrap" style="margin-top:10px">
+      <button id="addParcel" class="btn">+ Parcel updates</button>
+      <button id="addAppliance" class="btn">+ Appliance finished</button>
+      <button id="addAlert" class="btn">+ Anything else</button>
+      <span id="alertNote" class="note"></span>
+    </div>
+    <datalist id="alertEntityList"></datalist>
+    <datalist id="parcelList"></datalist>
+
+    <h3 class="subhead">Messages from your automations</h3>
+    <div class="cardbox">
+      <label class="row switch-row"><span class="lbl">Show messages Home Assistant sends to this computer<small>From any automation or script, with the <code>ha_overlay_notify</code> event</small></span><input id="haMessages" type="checkbox" class="switch"></label>
+      <div class="row"><span class="lbl">How to send one<small>An automation's action – in the editor choose <b>Event</b>, or paste this in YAML mode</small></span>
+        <pre id="eventExample" class="code"></pre></div>
+    </div>
+
+    <h3 class="subhead">Do not disturb</h3>
+    <div class="cardbox">
+      <label class="row switch-row"><span class="lbl">Quiet hours</span><input id="dndEnabled" type="checkbox" class="switch"></label>
+      <div class="row" id="dndTimesRow"><span class="lbl">From</span>
+        <div class="inline"><input id="dndFrom" type="time"> to <input id="dndTo" type="time"><span class="note">(overnight is fine, e.g. 22:00 to 07:00)</span></div></div>
+      <div class="row" id="dndDaysRow"><span class="lbl">On</span><div id="dndDays" class="chips" style="margin:0"></div></div>
+      <label class="row switch-row"><span class="lbl">Hold back doorbell popups and chimes<small>Rings still go into History and show as missed in the tray menu</small></span><input id="dndRings" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Hold back desktop notifications<small>They still go into History. An automation message marked <code>important: true</code> still shows.</small></span><input id="dndAlerts" type="checkbox" class="switch"></label>
+      <label class="row switch-row"><span class="lbl">Hold back phone alerts sent from this computer too</span><input id="dndPhone" type="checkbox" class="switch"></label>
+      <div class="row"><span class="lbl">Right now</span><span id="dndNow" class="note"></span></div>
+    </div>
+  </section>
+
+  <!-- History -->
+  <section id="history" class="sec">
+    <h2>History</h2>
+    <p class="lead">Doorbell rings, alerts and messages from Home Assistant, newest first. Rings held back by Do not disturb are marked <b>missed</b>.</p>
+    <div class="cardbox">
+      <label class="row switch-row"><span class="lbl">Keep a history on this computer<small>Up to the last 300, with a picture for rings</small></span><input id="historyKeep" type="checkbox" class="switch"></label>
+    </div>
+    <div class="inline wrap" style="margin:12px 0 8px">
+      <div id="histFilter" class="seg"></div>
+      <span class="spacer" style="flex:1"></span>
+      <button id="histClear" class="btn">Clear history</button>
+    </div>
+    <div id="histList" class="hist"></div>
   </section>
 
   <!-- General -->
