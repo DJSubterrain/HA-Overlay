@@ -163,3 +163,6 @@ Windows releases are being set up for code signing: free code signing provided b
 - Android: the widget is now **Light button** – one button for one light, switch, fan or toggle helper; add one for each. The "Glass lights" row widget is gone: remove any you have and add buttons instead.
 - Android 12 and later: each button has a theme – clear glass, smoked glass, Material You (your wallpaper's colours), Light or Dark.
 - Android: a button's icon matches the device – a bulb for lights, a plug for switches, a fan for fans, a toggle for helpers.
+
+## 2.12.1
+- Android: a button no longer goes back to off after you switch a light on. A refresh that was already under way when you tapped (every 15 minutes, after an update, or when the app opens) could finish just after the tap and show the light's state from before it; refreshes now leave a button alone for 15 seconds after it is tapped. The button also waits up to 10 seconds, instead of 5, for a slow light to report its new state.

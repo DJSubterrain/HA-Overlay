@@ -123,7 +123,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
      */
     private static void confirm(Context app, String entity, String want, String now, long seq, long tapTime) {
         try {
-            long[] waits = {300, 700, 1500, 2500};
+            long[] waits = {300, 700, 1500, 2500, 5000};             // about 10 s in all
             for (int i = 0; !want.equals(now) && i < waits.length && isLatest(entity, seq); i++) {
                 Thread.sleep(waits[i]);
                 now = Ha.peek(app, entity);
@@ -133,7 +133,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
             }
             Prefs.putState(app, entity, now, null);
             if (!want.equals(now)) {
-                Prefs.log(app, entity + " is " + now + " 5 seconds after the tap");
+                Prefs.log(app, entity + " is " + now + " 10 seconds after the tap");
                 renderFor(app, entity);      // the light did not follow: show what it really is
             }
         } catch (Exception e) {
@@ -152,8 +152,17 @@ public class GlassLightsWidget extends AppWidgetProvider {
     private static final java.util.Map<String, Long> LATEST_TAP = new java.util.HashMap<>();
     private static long tapCount;
 
+    private static final java.util.Map<String, Long> TAPPED_AT = new java.util.HashMap<>();
+
+    /** True for 15 seconds after a tap: refreshes leave that light's key alone meanwhile (the tap checks it itself). */
+    static synchronized boolean recentlyTapped(String entity) {
+        Long t = TAPPED_AT.get(entity);
+        return t != null && System.currentTimeMillis() - t < 15000;
+    }
+
     /** Numbers each tap, so a slower earlier tap never overwrites what a later tap on the same light shows. */
     private static synchronized long nextTap(String entity) {
+        TAPPED_AT.put(entity, System.currentTimeMillis());
         LATEST_TAP.put(entity, ++tapCount);
         return tapCount;
     }
@@ -185,7 +194,9 @@ public class GlassLightsWidget extends AppWidgetProvider {
         for (String e : entities) {
             String before = Prefs.state(c, e);
             try {
-                if (!Ha.fetch(c, e).equals(before)) {
+                String st = Ha.peek(c, e);
+                if (!recentlyTapped(e) && !st.equals(before)) {
+                    Prefs.putState(c, e, st, null);
                     renderFor(c, e);
                 }
             } catch (Exception ignored) {
@@ -229,7 +240,10 @@ public class GlassLightsWidget extends AppWidgetProvider {
         }
         for (String e : entities) {
             try {
-                Ha.fetch(c, e);
+                String st = Ha.peek(c, e);
+                if (!recentlyTapped(e)) {        // a refresh that started before a tap must not undo it
+                    Prefs.putState(c, e, st, null);
+                }
             } catch (Exception ignored) {
                 // unreachable for now: keep the last known state
             }
