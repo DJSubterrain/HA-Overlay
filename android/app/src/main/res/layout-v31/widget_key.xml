@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/key"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_margin="3dp"
+    android:layout_weight="1">
+
+    <!-- the glass: a tint whose colour and strength the settings choose -->
+    <ImageView
+        android:id="@+id/glass"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/key_fill" />
+
+    <!-- lit: amber, while the light is on -->
+    <ImageView
+        android:id="@+id/lit"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/key_lit"
+        android:visibility="gone" />
+
+    <!-- the bright edge that makes it read as glass -->
+    <ImageView
+        android:id="@+id/rim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/key_rim" />
+
+    <!-- Android 12 and later: the whole key is a toggle that the launcher flips (and lights) at once when tapped -->
+    <CheckBox
+        android:id="@+id/toggle"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/key_toggle"
+        android:button="@null"
+        android:minWidth="0dp"
+        android:minHeight="0dp" />
+
+    <ImageView
+        android:id="@+id/bulb"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        android:src="@drawable/ic_bulb" />
+
+    <LinearLayout
+        android:id="@+id/text_glass"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="6dp"
+        android:layout_marginBottom="7dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:shadowColor="#80000000"
+            android:shadowRadius="3"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/state"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:shadowColor="#80000000"
+            android:shadowRadius="3"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- the same words for a lit key: dark, with no shadow (a shadow under dark text only blurs it) -->
+    <LinearLayout
+        android:id="@+id/text_lit"
+        android:visibility="gone"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="6dp"
+        android:layout_marginBottom="7dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/name_lit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="#2A1E00"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/state_lit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="#2A1E00"
+            android:textSize="12sp" />
+    </LinearLayout>
+</FrameLayout>

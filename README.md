@@ -147,3 +147,7 @@ Windows releases are being set up for code signing: free code signing provided b
 ## 2.11.2
 - Android: a tap reaches the app straight away instead of waiting in Android's queue behind other apps' messages, so the button changes sooner.
 - Android: a button no longer flips back after a tap when the light takes a moment to report its new state; it keeps the new state while it checks for up to 5 seconds. A tap also brings the other buttons up to date (at most every 30 seconds), so lights switched elsewhere show their state.
+
+## 2.11.3
+- Android 12 and later: a button lights up or dims the instant you tap it. Each button is now a toggle that the launcher switches itself, before the app has even started, and the app then switches the light.
+- Android: the log says how long each tap took to reach Home Assistant.

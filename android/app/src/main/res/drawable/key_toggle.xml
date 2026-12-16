@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later: the launcher lights the key itself the moment it is tapped, before the app has even started -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/key_lit" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

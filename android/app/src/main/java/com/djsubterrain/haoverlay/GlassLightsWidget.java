@@ -76,15 +76,19 @@ public class GlassLightsWidget extends AppWidgetProvider {
         new Thread(() -> {
             final long tapTime = System.currentTimeMillis();
             String before = Prefs.state(app, entity);
-            boolean on = !"on".equals(before);
+            // Android 12+: the launcher has already flipped the key and says which way; older: switch to the opposite
+            boolean on = intent.hasExtra(RemoteViews.EXTRA_CHECKED)
+                    ? intent.getBooleanExtra(RemoteViews.EXTRA_CHECKED, false) : !"on".equals(before);
             String want = on ? "on" : "off";
             boolean sent = false;
             try {
                 Prefs.putState(app, entity, want, null);                   // show it at once, before anything else
                 renderFor(app, entity);
-                Prefs.log(app, "tap: " + entity + " -> " + want);
+                long t0 = System.currentTimeMillis();
                 String now = Ha.set(app, entity, on);                      // Home Assistant's answer may have it
                 sent = true;
+                Prefs.log(app, "tap: " + entity + " -> " + want + " (Home Assistant answered in "
+                        + (System.currentTimeMillis() - t0) + " ms, " + (t0 - tapTime) + " ms to start)");
                 // Many lights report their new state a moment after Home Assistant has sent the command. Keep showing
                 // what was asked for while checking a few times; only a state that is still different after that
                 // (the light did not switch, or something switched it back) replaces it.
@@ -234,6 +238,9 @@ public class GlassLightsWidget extends AppWidgetProvider {
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
             RemoteViews k = new RemoteViews(pkg, R.layout.widget_key);
             paintKey(k, w, false, 0.0f);
+            if (Build.VERSION.SDK_INT >= 31) {
+                k.setViewVisibility(R.id.toggle, View.GONE);            // the key opens the setup instead
+            }
             setText(k, tile ? "Choose a light" : "Choose lights", "Tap to set up");
             Intent open = new Intent(c, ConfigActivity.class)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid)
@@ -339,8 +346,17 @@ public class GlassLightsWidget extends AppWidgetProvider {
                                                                          // other apps' background broadcasts
                         .putExtra(EXTRA_ENTITY, entity)
                         .setData(Uri.parse("hao://tap/" + wid + "/" + i));
-                k.setOnClickPendingIntent(R.id.key, PendingIntent.getBroadcast(c, wid * 100 + i, tap,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+                if (Build.VERSION.SDK_INT >= 31) {
+                    // the key is a toggle: the launcher lights or dims it at once, then tells the app which way it went
+                    // (the intent must be mutable so Android can add that)
+                    k.setCompoundButtonChecked(R.id.toggle, lit);
+                    k.setOnCheckedChangeResponse(R.id.toggle, RemoteViews.RemoteResponse.fromPendingIntent(
+                            PendingIntent.getBroadcast(c, wid * 100 + i, tap,
+                                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE)));
+                } else {
+                    k.setOnClickPendingIntent(R.id.key, PendingIntent.getBroadcast(c, wid * 100 + i, tap,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+                }
                 row.addView(R.id.row, k);
             }
             root.addView(R.id.rows, row);
@@ -349,9 +365,16 @@ public class GlassLightsWidget extends AppWidgetProvider {
     }
 
     private static void paintKey(RemoteViews k, Prefs.Widget w, boolean lit, float unused) {
-        k.setViewVisibility(R.id.lit, lit ? View.VISIBLE : View.GONE);
-        k.setViewVisibility(R.id.glass, lit ? View.GONE : View.VISIBLE);
-        k.setViewVisibility(R.id.rim, lit ? View.GONE : View.VISIBLE);         // a lit key has its own amber edge
+        if (Build.VERSION.SDK_INT >= 31) {
+            // the toggle on top draws the lit look over the glass, so the launcher can show it before the app runs
+            k.setViewVisibility(R.id.lit, View.GONE);
+            k.setViewVisibility(R.id.glass, View.VISIBLE);
+            k.setViewVisibility(R.id.rim, View.VISIBLE);
+        } else {
+            k.setViewVisibility(R.id.lit, lit ? View.VISIBLE : View.GONE);
+            k.setViewVisibility(R.id.glass, lit ? View.GONE : View.VISIBLE);
+            k.setViewVisibility(R.id.rim, lit ? View.GONE : View.VISIBLE);     // a lit key has its own amber edge
+        }
         k.setInt(R.id.glass, "setColorFilter", w.tint == Prefs.TINT_SMOKE ? 0xFF141A2E : 0xFFFFFFFF);
         k.setInt(R.id.glass, "setImageAlpha", Math.round(Math.max(5, Math.min(90, w.opacity)) * 2.55f));
         // a lit key is still see-through, so its words stay white with their shadow; the bulb and "On" glow amber
