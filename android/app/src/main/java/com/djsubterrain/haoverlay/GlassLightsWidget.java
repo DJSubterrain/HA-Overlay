@@ -73,6 +73,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
         }
         final Context app = c.getApplicationContext();
         final PendingResult pending = goAsync();
+        final long seq = nextTap(entity);
         new Thread(() -> {
             final long tapTime = System.currentTimeMillis();
             String before = Prefs.state(app, entity);
@@ -94,17 +95,24 @@ public class GlassLightsWidget extends AppWidgetProvider {
                 // (the light did not switch, or something switched it back) replaces it.
                 long[] waits = {300, 700, 1500, 2500};
                 long start = System.currentTimeMillis();
-                for (int i = 0; !want.equals(now) && i < waits.length
+                for (int i = 0; !want.equals(now) && i < waits.length && isLatest(entity, seq)
                         && System.currentTimeMillis() - start < 5000; i++) {   // Android allows a tap about 10 s
                     Prefs.putState(app, entity, want, null);
                     Thread.sleep(waits[i]);
                     now = Ha.peek(app, entity);
                 }
+                if (!isLatest(entity, seq)) {
+                    return;                  // tapped again meanwhile: that tap decides what the key shows
+                }
                 Prefs.putState(app, entity, now, null);
                 if (!want.equals(now)) {
                     Prefs.log(app, entity + " is " + now + " 5 seconds after the tap");
+                    renderFor(app, entity);  // the light did not follow: show what it really is
                 }
             } catch (Exception e) {
+                if (!isLatest(entity, seq)) {
+                    return;
+                }
                 if (sent) {
                     Prefs.putState(app, entity, want, null);   // switched, but checking failed: show what was asked for
                     Prefs.log(app, "tap on " + entity + " sent, but checking it failed: " + e.getMessage());
@@ -112,14 +120,30 @@ public class GlassLightsWidget extends AppWidgetProvider {
                     Prefs.putState(app, entity, before == null ? "unknown" : before, null);   // it did not happen
                     Prefs.log(app, "tap on " + entity + " failed: " + e.getMessage());
                 }
-            } finally {
                 renderFor(app, entity);
-                if (System.currentTimeMillis() - tapTime < 4000) {
+            } finally {
+                if (isLatest(entity, seq) && System.currentTimeMillis() - tapTime < 4000) {
                     syncOthers(app, entity);
                 }
                 pending.finish();
             }
         }).start();
+    }
+
+    // ------------------------------------------------------------ taps in order
+
+    private static final java.util.Map<String, Long> LATEST_TAP = new java.util.HashMap<>();
+    private static long tapCount;
+
+    /** Numbers each tap, so a slower earlier tap never overwrites what a later tap on the same light shows. */
+    private static synchronized long nextTap(String entity) {
+        LATEST_TAP.put(entity, ++tapCount);
+        return tapCount;
+    }
+
+    private static synchronized boolean isLatest(String entity, long seq) {
+        Long l = LATEST_TAP.get(entity);
+        return l != null && l == seq;
     }
 
     // ------------------------------------------------------------ refreshing
@@ -334,7 +358,15 @@ public class GlassLightsWidget extends AppWidgetProvider {
                 String st = Prefs.state(c, entity);
                 boolean lit = "on".equals(st);
                 paintKey(k, w, lit, 1.0f);
-                k.setViewVisibility(R.id.bulb, bulb ? View.VISIBLE : View.GONE);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    // the bulb is part of the toggle, so it changes colour together with the glow
+                    k.setViewVisibility(R.id.bulb, View.GONE);
+                    k.setInt(R.id.toggle, "setBackgroundResource", bulb ? R.drawable.key_toggle_bulb : R.drawable.key_toggle);
+                    // "On"/"Off" would lag behind the glow: the glow says it; only other states get words
+                    k.setViewVisibility(R.id.state, "on".equals(st) || "off".equals(st) ? View.GONE : View.VISIBLE);
+                } else {
+                    k.setViewVisibility(R.id.bulb, bulb ? View.VISIBLE : View.GONE);
+                }
                 String name = w.names.get(i);
                 if (name == null || name.isEmpty()) {
                     name = Prefs.friendly(c, entity);

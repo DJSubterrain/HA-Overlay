@@ -151,3 +151,7 @@ Windows releases are being set up for code signing: free code signing provided b
 ## 2.11.3
 - Android 12 and later: a button lights up or dims the instant you tap it. Each button is now a toggle that the launcher switches itself, before the app has even started, and the app then switches the light.
 - Android: the log says how long each tap took to reach Home Assistant.
+
+## 2.11.4
+- Android 12 and later: the bulb changes colour together with the glow the instant you tap, and the "On"/"Off" words are left out (the glow shows it), so a button never shows a lit glass that says "Off". Words still appear for anything unusual, such as "Offline".
+- Android: no more flicker when you tap a button again before the last tap has finished – an earlier, slower tap can no longer redraw the button after a later one. A button is no longer redrawn after a tap unless the light did not follow.

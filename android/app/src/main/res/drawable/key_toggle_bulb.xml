@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later, keys large enough for a bulb: the launcher switches the glow and the bulb the moment the key
+     is tapped, before the app has even started -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/key_toggle_on" />
+    <item android:drawable="@drawable/key_toggle_off" />
+</selector>

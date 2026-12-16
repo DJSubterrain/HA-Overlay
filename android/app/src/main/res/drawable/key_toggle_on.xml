@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a lit key with its amber bulb: one drawable, so the launcher switches the glow and the bulb together -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/key_lit" />
+    <item android:drawable="@drawable/ic_bulb_glow" android:gravity="top|start"
+        android:left="10dp" android:top="8dp" android:width="20dp" android:height="20dp" />
+</layer-list>
