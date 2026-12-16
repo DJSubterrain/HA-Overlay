@@ -61,6 +61,13 @@ public class GlassLightsWidget extends AppWidgetProvider {
         }
     }
 
+    /** Sends commands one at a time, in the order they were tapped. */
+    private static final java.util.concurrent.ExecutorService SEND =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    /** Checks afterwards, without holding up the next tap. */
+    private static final java.util.concurrent.ExecutorService CHECK =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
     @Override
     public void onReceive(Context c, Intent intent) {
         super.onReceive(c, intent);
@@ -72,62 +79,72 @@ public class GlassLightsWidget extends AppWidgetProvider {
             return;
         }
         final Context app = c.getApplicationContext();
+        // Android hands the app its next tap only once this one is finished, so it is finished as soon as Home
+        // Assistant has the command; checking that the light followed happens afterwards, in the background.
         final PendingResult pending = goAsync();
         final long seq = nextTap(entity);
-        new Thread(() -> {
-            final long tapTime = System.currentTimeMillis();
-            String before = Prefs.state(app, entity);
-            // Android 12+: the launcher has already flipped the key and says which way; older: switch to the opposite
-            boolean on = intent.hasExtra(RemoteViews.EXTRA_CHECKED)
-                    ? intent.getBooleanExtra(RemoteViews.EXTRA_CHECKED, false) : !"on".equals(before);
-            String want = on ? "on" : "off";
-            boolean sent = false;
+        final long tapTime = System.currentTimeMillis();
+        final String before = Prefs.state(app, entity);
+        // Android 12+: the launcher has already flipped the key and says which way; older: switch to the opposite
+        final boolean on = intent.hasExtra(RemoteViews.EXTRA_CHECKED)
+                ? intent.getBooleanExtra(RemoteViews.EXTRA_CHECKED, false) : !"on".equals(before);
+        final String want = on ? "on" : "off";
+        Prefs.putState(app, entity, want, null);
+        SEND.execute(() -> {
+            String now;
             try {
-                Prefs.putState(app, entity, want, null);                   // show it at once, before anything else
-                renderFor(app, entity);
+                if (!isLatest(entity, seq)) {
+                    return;                  // tapped again already: only the last tap's command needs sending
+                }
+                renderFor(app, entity);      // the widget's saved picture matches what the launcher shows
                 long t0 = System.currentTimeMillis();
-                String now = Ha.set(app, entity, on);                      // Home Assistant's answer may have it
-                sent = true;
+                now = Ha.set(app, entity, on);
                 Prefs.log(app, "tap: " + entity + " -> " + want + " (Home Assistant answered in "
                         + (System.currentTimeMillis() - t0) + " ms, " + (t0 - tapTime) + " ms to start)");
-                // Many lights report their new state a moment after Home Assistant has sent the command. Keep showing
-                // what was asked for while checking a few times; only a state that is still different after that
-                // (the light did not switch, or something switched it back) replaces it.
-                long[] waits = {300, 700, 1500, 2500};
-                long start = System.currentTimeMillis();
-                for (int i = 0; !want.equals(now) && i < waits.length && isLatest(entity, seq)
-                        && System.currentTimeMillis() - start < 5000; i++) {   // Android allows a tap about 10 s
-                    Prefs.putState(app, entity, want, null);
-                    Thread.sleep(waits[i]);
-                    now = Ha.peek(app, entity);
-                }
-                if (!isLatest(entity, seq)) {
-                    return;                  // tapped again meanwhile: that tap decides what the key shows
-                }
-                Prefs.putState(app, entity, now, null);
-                if (!want.equals(now)) {
-                    Prefs.log(app, entity + " is " + now + " 5 seconds after the tap");
-                    renderFor(app, entity);  // the light did not follow: show what it really is
-                }
             } catch (Exception e) {
-                if (!isLatest(entity, seq)) {
-                    return;
-                }
-                if (sent) {
-                    Prefs.putState(app, entity, want, null);   // switched, but checking failed: show what was asked for
-                    Prefs.log(app, "tap on " + entity + " sent, but checking it failed: " + e.getMessage());
-                } else {
+                if (isLatest(entity, seq)) {
                     Prefs.putState(app, entity, before == null ? "unknown" : before, null);   // it did not happen
-                    Prefs.log(app, "tap on " + entity + " failed: " + e.getMessage());
+                    renderFor(app, entity);
                 }
-                renderFor(app, entity);
+                Prefs.log(app, "tap on " + entity + " failed: " + e.getMessage());
+                return;
             } finally {
-                if (isLatest(entity, seq) && System.currentTimeMillis() - tapTime < 4000) {
-                    syncOthers(app, entity);
-                }
                 pending.finish();
             }
-        }).start();
+            final String answered = now;
+            CHECK.execute(() -> confirm(app, entity, want, answered, seq, tapTime));
+        });
+    }
+
+    /**
+     * Many lights report their new state a moment after Home Assistant has sent the command. The key keeps showing
+     * what was asked for while this checks a few times; only a state that is still different after that (the light did
+     * not switch, or something switched it back) replaces it. Then the other keys are brought up to date.
+     */
+    private static void confirm(Context app, String entity, String want, String now, long seq, long tapTime) {
+        try {
+            long[] waits = {300, 700, 1500, 2500};
+            for (int i = 0; !want.equals(now) && i < waits.length && isLatest(entity, seq); i++) {
+                Thread.sleep(waits[i]);
+                now = Ha.peek(app, entity);
+            }
+            if (!isLatest(entity, seq)) {
+                return;                      // tapped again meanwhile: that tap decides what the key shows
+            }
+            Prefs.putState(app, entity, now, null);
+            if (!want.equals(now)) {
+                Prefs.log(app, entity + " is " + now + " 5 seconds after the tap");
+                renderFor(app, entity);      // the light did not follow: show what it really is
+            }
+        } catch (Exception e) {
+            if (isLatest(entity, seq)) {
+                Prefs.putState(app, entity, want, null);   // sent, but checking failed: keep what was asked for
+            }
+            Prefs.log(app, "checking " + entity + " after the tap failed: " + e.getMessage());
+        }
+        if (isLatest(entity, seq) && System.currentTimeMillis() - tapTime < 10000) {
+            syncOthers(app, entity);
+        }
     }
 
     // ------------------------------------------------------------ taps in order

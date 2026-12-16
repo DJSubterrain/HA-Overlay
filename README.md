@@ -155,3 +155,6 @@ Windows releases are being set up for code signing: free code signing provided b
 ## 2.11.4
 - Android 12 and later: the bulb changes colour together with the glow the instant you tap, and the "On"/"Off" words are left out (the glow shows it), so a button never shows a lit glass that says "Off". Words still appear for anything unusual, such as "Offline".
 - Android: no more flicker when you tap a button again before the last tap has finished – an earlier, slower tap can no longer redraw the button after a later one. A button is no longer redrawn after a tap unless the light did not follow.
+
+## 2.11.5
+- Android: tapping a button several times in quick succession no longer stalls. The app lets go of each tap as soon as Home Assistant has the command, and checks that the light followed in the background, instead of making the next tap wait for that check. Commands go out in the order they were tapped, and when a button is tapped again before its command has gone, only the latest one is sent.
