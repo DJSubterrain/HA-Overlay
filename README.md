@@ -143,3 +143,7 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.11.1
 - Android: fixed a crash when adding a Glass lights or Glass tile widget, or saving its setup (a missing network-state permission).
+
+## 2.11.2
+- Android: a tap reaches the app straight away instead of waiting in Android's queue behind other apps' messages, so the button changes sooner.
+- Android: a button no longer flips back after a tap when the light takes a moment to report its new state; it keeps the new state while it checks for up to 5 seconds. A tap also brings the other buttons up to date (at most every 30 seconds), so lights switched elsewhere show their state.

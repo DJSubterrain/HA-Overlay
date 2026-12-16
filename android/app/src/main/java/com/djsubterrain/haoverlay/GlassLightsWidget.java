@@ -74,32 +74,80 @@ public class GlassLightsWidget extends AppWidgetProvider {
         final Context app = c.getApplicationContext();
         final PendingResult pending = goAsync();
         new Thread(() -> {
+            final long tapTime = System.currentTimeMillis();
             String before = Prefs.state(app, entity);
             boolean on = !"on".equals(before);
             String want = on ? "on" : "off";
+            boolean sent = false;
             try {
                 Prefs.putState(app, entity, want, null);                   // show it at once, before anything else
                 renderFor(app, entity);
                 Prefs.log(app, "tap: " + entity + " -> " + want);
-                String now = Ha.set(app, entity, on);                      // Home Assistant's answer has the new state
-                if (now == null) {
-                    Thread.sleep(400);                                     // it did not say yet: ask once
-                    now = Ha.fetch(app, entity);
+                String now = Ha.set(app, entity, on);                      // Home Assistant's answer may have it
+                sent = true;
+                // Many lights report their new state a moment after Home Assistant has sent the command. Keep showing
+                // what was asked for while checking a few times; only a state that is still different after that
+                // (the light did not switch, or something switched it back) replaces it.
+                long[] waits = {300, 700, 1500, 2500};
+                long start = System.currentTimeMillis();
+                for (int i = 0; !want.equals(now) && i < waits.length
+                        && System.currentTimeMillis() - start < 5000; i++) {   // Android allows a tap about 10 s
+                    Prefs.putState(app, entity, want, null);
+                    Thread.sleep(waits[i]);
+                    now = Ha.peek(app, entity);
                 }
+                Prefs.putState(app, entity, now, null);
                 if (!want.equals(now)) {
-                    Prefs.log(app, entity + " is " + now + " after the tap");
+                    Prefs.log(app, entity + " is " + now + " 5 seconds after the tap");
                 }
             } catch (Exception e) {
-                Prefs.putState(app, entity, before == null ? "unknown" : before, null);   // it did not happen
-                Prefs.log(app, "tap on " + entity + " failed: " + e.getMessage());
+                if (sent) {
+                    Prefs.putState(app, entity, want, null);   // switched, but checking failed: show what was asked for
+                    Prefs.log(app, "tap on " + entity + " sent, but checking it failed: " + e.getMessage());
+                } else {
+                    Prefs.putState(app, entity, before == null ? "unknown" : before, null);   // it did not happen
+                    Prefs.log(app, "tap on " + entity + " failed: " + e.getMessage());
+                }
             } finally {
                 renderFor(app, entity);
+                if (System.currentTimeMillis() - tapTime < 4000) {
+                    syncOthers(app, entity);
+                }
                 pending.finish();
             }
         }).start();
     }
 
     // ------------------------------------------------------------ refreshing
+
+    private static long lastSync;
+
+    /**
+     * After a tap, brings the other buttons up to date too (lights switched elsewhere since the last refresh),
+     * at most once every 30 seconds. Blocks: call off the main thread.
+     */
+    static void syncOthers(Context c, String tapped) {
+        long now = System.currentTimeMillis();
+        if (now - lastSync < 30000) {
+            return;
+        }
+        lastSync = now;
+        Set<String> entities = new LinkedHashSet<>();
+        for (int id : allIds(c)) {
+            entities.addAll(Prefs.widget(c, id).ids);
+        }
+        entities.remove(tapped);
+        for (String e : entities) {
+            String before = Prefs.state(c, e);
+            try {
+                if (!Ha.fetch(c, e).equals(before)) {
+                    renderFor(c, e);
+                }
+            } catch (Exception ignored) {
+                // unreachable for now: keep the last known state
+            }
+        }
+    }
 
     /** Every Glass lights widget and every Glass tile on the home screen. */
     static int[] allIds(Context c) {
@@ -287,6 +335,8 @@ public class GlassLightsWidget extends AppWidgetProvider {
                 setText(k, name == null || name.isEmpty() ? entity : name, label(st));
                 Intent tap = new Intent(c, GlassLightsWidget.class)
                         .setAction(ACTION_TAP)
+                        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)       // delivered at once, not queued behind
+                                                                         // other apps' background broadcasts
                         .putExtra(EXTRA_ENTITY, entity)
                         .setData(Uri.parse("hao://tap/" + wid + "/" + i));
                 k.setOnClickPendingIntent(R.id.key, PendingIntent.getBroadcast(c, wid * 100 + i, tap,

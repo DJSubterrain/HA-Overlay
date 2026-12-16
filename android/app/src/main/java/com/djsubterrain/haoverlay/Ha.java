@@ -123,6 +123,20 @@ final class Ha {
         return dot > 0 ? entity.substring(0, dot) : entity;
     }
 
+    /** Reads one entity's state without remembering it ("missing" if Home Assistant has no such entity). */
+    static String peek(Context c, String entity) throws IOException {
+        try {
+            return new JSONObject(request(c, "GET", "/api/states/" + entity, null)).optString("state", "unknown");
+        } catch (HaException e) {
+            if (e.code == 404) {
+                return "missing";
+            }
+            throw e;
+        } catch (JSONException e) {
+            throw new IOException("Home Assistant sent something unexpected.");
+        }
+    }
+
     /** Reads one entity and remembers its state and name. */
     static String fetch(Context c, String entity) throws IOException {
         try {
