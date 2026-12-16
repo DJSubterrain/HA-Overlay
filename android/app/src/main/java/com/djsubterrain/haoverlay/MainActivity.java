@@ -47,11 +47,10 @@ public class MainActivity extends Activity {
                 + "only if you want it copied too, and delete the file afterwards.");
 
         Ui.heading(this, col, "Widgets");
-        Ui.note(this, col, "Long-press your home screen, choose Widgets, and find them under HA Overlay: "
-                + "\"Glass lights\" is a row of buttons, \"Glass tile\" is one button for one light (add one for each "
-                + "light). Or add one from here:");
-        Ui.button(this, col, "Add Glass lights to the home screen", () -> pinWidget(GlassLightsWidget.class));
-        Ui.button(this, col, "Add a Glass tile to the home screen", () -> pinWidget(GlassTileWidget.class));
+        Ui.note(this, col, "Each light or switch is a button of its own: long-press your home screen, choose "
+                + "Widgets, and find \"Light button\" under HA Overlay. Add one for each light, and pick its theme. "
+                + "Or add one from here:");
+        Ui.button(this, col, "Add a light button to the home screen", () -> pinWidget(GlassTileWidget.class));
 
         Ui.heading(this, col, "Log");
         Ui.note(this, col, "What the widgets did lately, newest first. Kept on this phone only.");

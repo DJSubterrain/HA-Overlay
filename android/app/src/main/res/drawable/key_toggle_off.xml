@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- an unlit key: only its white bulb (the glass is drawn underneath) -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/transparent" />
-    <item android:drawable="@drawable/ic_bulb" android:gravity="top|start"
-        android:left="10dp" android:top="8dp" android:width="20dp" android:height="20dp" />
-</layer-list>

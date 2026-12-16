@@ -26,23 +26,16 @@
         <activity
             android:name=".ConfigActivity"
             android:exported="true"
-            android:label="@string/widget_lights">
+            android:label="@string/widget_tile">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
 
+        <!-- receives the taps on every button (it was also the "Glass lights" row widget, now replaced by buttons) -->
         <receiver
             android:name=".GlassLightsWidget"
-            android:exported="true"
-            android:label="@string/widget_lights">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/glass_lights_info" />
-        </receiver>
+            android:exported="false" />
 
         <receiver
             android:name=".GlassTileWidget"

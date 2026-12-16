@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HA Overlay</string>
-    <string name="widget_lights">Glass lights</string>
-    <string name="widget_lights_desc">Home Assistant lights and switches as glass buttons. Tap to switch.</string>
-    <string name="widget_tile">Glass tile</string>
-    <string name="widget_tile_desc">One Home Assistant light or switch as a glass button. Add one for each light.</string>
+    <string name="widget_tile">Light button</string>
+    <string name="widget_tile_desc">One Home Assistant light or switch as a button. Add one for each light.</string>
 </resources>

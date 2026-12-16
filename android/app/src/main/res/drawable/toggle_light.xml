@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the launcher switches between these the moment the key is tapped -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/tile_light_on" />
+    <item android:drawable="@drawable/tile_light_off" />
+</selector>

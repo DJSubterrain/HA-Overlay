@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material You, on: the wallpaper's accent colour -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle"><corners android:radius="18dp" /><solid android:color="@color/you_on" /></shape></item>
+</layer-list>

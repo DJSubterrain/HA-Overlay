@@ -22,6 +22,13 @@ final class Prefs {
     static final int TINT_LIGHT = 0;                        // clear glass: white tint
     static final int TINT_SMOKE = 1;                        // smoked glass: dark tint
 
+    // a button's look (Android 12 and later; older phones always show glass)
+    static final int THEME_GLASS = 0;                       // clear glass
+    static final int THEME_SMOKE = 1;                       // smoked glass
+    static final int THEME_YOU = 2;                         // Material You: the wallpaper's colours
+    static final int THEME_LIGHT = 3;                       // frosted white
+    static final int THEME_DARK = 4;                        // near black
+
     static SharedPreferences get(Context c) {
         return c.getApplicationContext().getSharedPreferences("hao", Context.MODE_PRIVATE);
     }
@@ -62,6 +69,7 @@ final class Prefs {
         int tint = TINT_LIGHT;
         int opacity = 30;        // % strength of the glass tint
         boolean square = true;   // square keys (Android 12 and later), else they fill the widget
+        int theme = THEME_GLASS;
     }
 
     static Widget widget(Context c, int id) {
@@ -81,6 +89,8 @@ final class Prefs {
         w.tint = p.getInt("w" + id + "_tint", TINT_LIGHT);
         w.opacity = p.getInt("w" + id + "_opacity", 30);
         w.square = p.getBoolean("w" + id + "_square", true);
+        // buttons set up before themes keep their glass: smoked if they had the dark tint
+        w.theme = p.getInt("w" + id + "_theme", w.tint == TINT_SMOKE ? THEME_SMOKE : THEME_GLASS);
         return w;
     }
 
@@ -98,6 +108,7 @@ final class Prefs {
                 .putInt("w" + id + "_tint", w.tint)
                 .putInt("w" + id + "_opacity", w.opacity)
                 .putBoolean("w" + id + "_square", w.square)
+                .putInt("w" + id + "_theme", w.theme)
                 .commit();                       // written at once: a widget's setup must survive the app being closed straight after
         log(c, "saved widget " + id + ": " + w.ids.size() + " lights");
     }
@@ -105,7 +116,7 @@ final class Prefs {
     static void deleteWidget(Context c, int id) {
         log(c, "Android removed widget " + id);
         get(c).edit().remove("w" + id + "_ids").remove("w" + id + "_names").remove("w" + id + "_cols")
-                .remove("w" + id + "_tint").remove("w" + id + "_opacity").remove("w" + id + "_square").apply();
+                .remove("w" + id + "_tint").remove("w" + id + "_opacity").remove("w" + id + "_square").remove("w" + id + "_theme").apply();
     }
 
     /** The widget numbers that have a saved setup. */
@@ -145,7 +156,7 @@ final class Prefs {
         int from = orphans.get(0);
         saveWidget(c, id, widget(c, from));
         get(c).edit().remove("w" + from + "_ids").remove("w" + from + "_names").remove("w" + from + "_cols")
-                .remove("w" + from + "_tint").remove("w" + from + "_opacity").remove("w" + from + "_square").commit();
+                .remove("w" + from + "_tint").remove("w" + from + "_opacity").remove("w" + from + "_square").remove("w" + from + "_theme").commit();
         log(c, "widget " + id + " took over the setup saved for widget " + from);
         return true;
     }

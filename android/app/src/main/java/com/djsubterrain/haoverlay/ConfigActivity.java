@@ -51,7 +51,7 @@ public class ConfigActivity extends Activity {
             finish();
             return;
         }
-        single = GlassLightsWidget.isTile(this, wid);
+        single = true;                            // every widget is a single button now (the row widget is gone)
         w = Prefs.widget(this, wid);
         if (single) {
             w.cols = 1;
@@ -86,7 +86,7 @@ public class ConfigActivity extends Activity {
 
     private void build() {
         col = Ui.page(this);
-        Ui.heading(this, col, single ? "Glass tile" : "Glass lights");
+        Ui.heading(this, col, single ? "Light button" : "Glass lights");
         if (!Prefs.ready(this)) {
             Ui.note(this, col, "First, where is your Home Assistant?");
             Ui.Connection conn = new Ui.Connection(this, col);
@@ -149,30 +149,45 @@ public class ConfigActivity extends Activity {
     }
 
     private void buildGlass() {
-        Ui.heading(this, col, "Glass");
-        RadioGroup tint = new RadioGroup(this);
-        RadioButton clear = new RadioButton(this);
-        clear.setText("Clear glass (white tint)");
-        clear.setId(200);
-        RadioButton smoke = new RadioButton(this);
-        smoke.setText("Smoked glass (dark tint)");
-        smoke.setId(201);
-        tint.addView(clear);
-        tint.addView(smoke);
-        tint.check(w.tint == Prefs.TINT_SMOKE ? 201 : 200);
-        tint.setOnCheckedChangeListener((g, id) -> w.tint = id == 201 ? Prefs.TINT_SMOKE : Prefs.TINT_LIGHT);
-        col.addView(tint);
+        Ui.heading(this, col, "Theme");
+        boolean themes = android.os.Build.VERSION.SDK_INT >= 31;
+        if (!themes) {
+            Ui.note(this, col, "Material You, Light and Dark need Android 12 or later: this phone shows glass.");
+        }
+        RadioGroup look = new RadioGroup(this);
+        String[] looks = {"Clear glass", "Smoked glass", "Material You (your wallpaper's colours)",
+                "Light (frosted white)", "Dark (near black)"};
+        int[] values = {Prefs.THEME_GLASS, Prefs.THEME_SMOKE, Prefs.THEME_YOU, Prefs.THEME_LIGHT, Prefs.THEME_DARK};
+        for (int i = 0; i < looks.length; i++) {
+            if (!themes && i >= 2) {
+                break;
+            }
+            RadioButton r = new RadioButton(this);
+            r.setText(looks[i]);
+            r.setId(200 + values[i]);
+            look.addView(r);
+        }
+        if (!themes && !GlassLightsWidget.glassy(w.theme)) {
+            w.theme = Prefs.THEME_GLASS;
+        }
+        look.check(200 + w.theme);
+        look.setOnCheckedChangeListener((g, id) -> {
+            w.theme = id - 200;
+            // older phones only know clear and smoked glass: keep that choice for them too
+            w.tint = w.theme == Prefs.THEME_SMOKE ? Prefs.TINT_SMOKE : Prefs.TINT_LIGHT;
+        });
+        col.addView(look);
 
         TextView strength = Ui.note(this, col, "");
         SeekBar bar = new SeekBar(this);
         bar.setMax(85);
         bar.setProgress(Math.max(0, w.opacity - 5));
-        strength.setText("Tint strength: " + w.opacity + "%");
+        strength.setText("Glass strength (clear and smoked glass): " + w.opacity + "%");
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean user) {
                 w.opacity = p + 5;
-                strength.setText("Tint strength: " + w.opacity + "%");
+                strength.setText("Glass strength (clear and smoked glass): " + w.opacity + "%");
             }
 
             @Override

@@ -37,6 +37,7 @@
         android:layout_height="match_parent"
         android:background="@drawable/key_toggle"
         android:button="@null"
+        android:gravity="top|start"
         android:minWidth="0dp"
         android:minHeight="0dp" />
 

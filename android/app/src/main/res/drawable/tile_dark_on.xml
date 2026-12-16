@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark theme, on: near black, glowing amber -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle"><corners android:radius="18dp" /><solid android:color="#F21C1D21" /></shape></item>
+    <item android:drawable="@drawable/key_lit" />
+</layer-list>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material You colours for phones older than Android 12 (which has no wallpaper colours): a neutral grey and blue.
+     The theme is offered on Android 12 and later, where values-v31 has the wallpaper's own colours. -->
+<resources>
+    <color name="you_off">#FFE3E3EC</color>
+    <color name="you_on">#FFB4C5FF</color>
+    <color name="you_text">#FF1B1B21</color>
+    <color name="you_bulb_on">#FF1F3B8F</color>
+</resources>

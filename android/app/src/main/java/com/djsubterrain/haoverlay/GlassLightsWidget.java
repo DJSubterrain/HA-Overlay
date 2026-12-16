@@ -278,7 +278,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
             // not set up yet (or added from somewhere that skipped the setup screen): one key that opens it
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
             RemoteViews k = new RemoteViews(pkg, R.layout.widget_key);
-            paintKey(k, w, false, 0.0f);
+            paintKey(k, w, false, glassy(w.theme) ? w.theme : Prefs.THEME_GLASS);   // drawn without the toggle
             if (Build.VERSION.SDK_INT >= 31) {
                 k.setViewVisibility(R.id.toggle, View.GONE);            // the key opens the setup instead
             }
@@ -374,15 +374,23 @@ public class GlassLightsWidget extends AppWidgetProvider {
                 String entity = w.ids.get(i);
                 String st = Prefs.state(c, entity);
                 boolean lit = "on".equals(st);
-                paintKey(k, w, lit, 1.0f);
+                paintKey(k, w, lit, w.theme);
                 if (Build.VERSION.SDK_INT >= 31) {
                     // the bulb is part of the toggle, so it changes colour together with the glow
                     k.setViewVisibility(R.id.bulb, View.GONE);
-                    k.setInt(R.id.toggle, "setBackgroundResource", bulb ? R.drawable.key_toggle_bulb : R.drawable.key_toggle);
+                    k.setInt(R.id.toggle, "setBackgroundResource", toggleDrawable(w.theme));
+                    if (bulb) {
+                        // the icon for the kind of device, part of the toggle so it changes with the glow
+                        k.setIcon(R.id.toggle, "setButtonIcon",
+                                android.graphics.drawable.Icon.createWithResource(c, icon(entity, w.theme)));
+                    }
                     // "On"/"Off" would lag behind the glow: the glow says it; only other states get words
-                    k.setViewVisibility(R.id.state, "on".equals(st) || "off".equals(st) ? View.GONE : View.VISIBLE);
+                    int words = "on".equals(st) || "off".equals(st) ? View.GONE : View.VISIBLE;
+                    k.setViewVisibility(R.id.state, words);
+                    k.setViewVisibility(R.id.state_lit, words);
                 } else {
                     k.setViewVisibility(R.id.bulb, bulb ? View.VISIBLE : View.GONE);
+                    k.setImageViewResource(R.id.bulb, plainIcon(entity));
                 }
                 String name = w.names.get(i);
                 if (name == null || name.isEmpty()) {
@@ -413,12 +421,97 @@ public class GlassLightsWidget extends AppWidgetProvider {
         return root;
     }
 
-    private static void paintKey(RemoteViews k, Prefs.Widget w, boolean lit, float unused) {
+    /** Clear and smoked glass show the wallpaper through the glass layers; the other themes are solid. */
+    static boolean glassy(int theme) {
+        return theme == Prefs.THEME_GLASS || theme == Prefs.THEME_SMOKE;
+    }
+
+    /** The toggle's look for a theme: it holds the off and on looks, which the launcher switches. */
+    private static int toggleDrawable(int theme) {
+        switch (theme) {
+            case Prefs.THEME_YOU:
+                return R.drawable.toggle_you;
+            case Prefs.THEME_LIGHT:
+                return R.drawable.toggle_light;
+            case Prefs.THEME_DARK:
+                return R.drawable.toggle_dark;
+            default:
+                return R.drawable.key_toggle;
+        }
+    }
+
+    /** The kind of device: a bulb for lights, a plug for switches, a fan for fans, a toggle for helpers. */
+    private static String kind(String entity) {
+        switch (Ha.domain(entity)) {
+            case "switch":
+                return "plug";
+            case "fan":
+                return "fan";
+            case "input_boolean":
+                return "toggle";
+            default:
+                return "bulb";
+        }
+    }
+
+    /** The device's icon in the theme's colours, off and on (Android 12 and later). */
+    private static int icon(String entity, int theme) {
+        boolean light = theme == Prefs.THEME_LIGHT;
+        boolean you = theme == Prefs.THEME_YOU;
+        switch (kind(entity)) {
+            case "plug":
+                return light ? R.drawable.icon_plug_light : you ? R.drawable.icon_plug_you : R.drawable.icon_plug_glass;
+            case "fan":
+                return light ? R.drawable.icon_fan_light : you ? R.drawable.icon_fan_you : R.drawable.icon_fan_glass;
+            case "toggle":
+                return light ? R.drawable.icon_toggle_light : you ? R.drawable.icon_toggle_you
+                        : R.drawable.icon_toggle_glass;
+            default:
+                return light ? R.drawable.icon_bulb_light : you ? R.drawable.icon_bulb_you : R.drawable.icon_bulb_glass;
+        }
+    }
+
+    /** The device's icon in white, tinted by the app (phones older than Android 12). */
+    private static int plainIcon(String entity) {
+        switch (kind(entity)) {
+            case "plug":
+                return R.drawable.ic_plug;
+            case "fan":
+                return R.drawable.ic_fan;
+            case "toggle":
+                return R.drawable.ic_toggle;
+            default:
+                return R.drawable.ic_bulb;
+        }
+    }
+
+    private static void paintKey(RemoteViews k, Prefs.Widget w, boolean lit, int theme) {
+        if (Build.VERSION.SDK_INT < 31) {
+            theme = w.tint == Prefs.TINT_SMOKE ? Prefs.THEME_SMOKE : Prefs.THEME_GLASS;   // themes need Android 12
+        }
         if (Build.VERSION.SDK_INT >= 31) {
-            // the toggle on top draws the lit look over the glass, so the launcher can show it before the app runs
+            // the toggle on top draws the lit look (over the glass, or the whole solid key), so the launcher can show
+            // it before the app runs
+            boolean glass = glassy(theme);
             k.setViewVisibility(R.id.lit, View.GONE);
-            k.setViewVisibility(R.id.glass, View.VISIBLE);
-            k.setViewVisibility(R.id.rim, View.VISIBLE);
+            k.setViewVisibility(R.id.glass, glass ? View.VISIBLE : View.GONE);
+            k.setViewVisibility(R.id.rim, glass ? View.VISIBLE : View.GONE);
+            // words: white with a shadow on glass and on the dark theme; plain dark (or the wallpaper's ink) on the
+            // light and Material You themes
+            boolean plain = theme == Prefs.THEME_LIGHT || theme == Prefs.THEME_YOU;
+            k.setViewVisibility(R.id.text_glass, plain ? View.GONE : View.VISIBLE);
+            k.setViewVisibility(R.id.text_lit, plain ? View.VISIBLE : View.GONE);
+            if (theme == Prefs.THEME_YOU) {
+                k.setColorStateList(R.id.name_lit, "setTextColor", R.color.you_text);
+                k.setColorStateList(R.id.state_lit, "setTextColor", R.color.you_text);
+            } else if (plain) {
+                k.setTextColor(R.id.name_lit, 0xFF1F1F1F);
+                k.setTextColor(R.id.state_lit, 0xFF1F1F1F);
+            }
+            k.setInt(R.id.glass, "setColorFilter", theme == Prefs.THEME_SMOKE ? 0xFF141A2E : 0xFFFFFFFF);
+            k.setInt(R.id.glass, "setImageAlpha", Math.round(Math.max(5, Math.min(90, w.opacity)) * 2.55f));
+            k.setTextColor(R.id.state, LIGHT_INK);
+            return;
         } else {
             k.setViewVisibility(R.id.lit, lit ? View.VISIBLE : View.GONE);
             k.setViewVisibility(R.id.glass, lit ? View.GONE : View.VISIBLE);

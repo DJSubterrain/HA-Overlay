@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the bulb icon on a key, you colours: the launcher switches it with the glow when the key is tapped -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/icon_bulb_you_on" />
+    <item android:drawable="@drawable/icon_bulb_you_off" />
+</selector>

@@ -63,11 +63,11 @@ The app isn't code-signed, so the first launch needs one extra step:
 
 A small companion app, `HA-Overlay-<version>-android.apk` on the release page, that adds **home screen widgets** – they work in any launcher (Pixel, Nova, Pinnacle…).
 
-- **Glass lights**: any number of Home Assistant lights, switches, fans or toggle helpers as glass buttons with no background of their own, so your wallpaper shows between them. A button glows amber while its light is on; tap to switch. One row (a 4 × 1 widget) or a grid, clear or smoked glass, and the tint strength you like.
-- **Glass tile**: one light or switch as a single square glass button (a 1 × 1 widget). Add it as many times as you like, one for each light, and place them anywhere. Each has its own name and glass.
+- **Light button**: one Home Assistant light, switch, fan or toggle helper as a square button (a 1 × 1 widget). Add one for each light and place them anywhere. Tap to switch: the button lights up the moment you tap it. Its icon matches the device – a bulb, a plug, a fan or a toggle.
+- **Themes** for each button: clear glass or smoked glass (your wallpaper shows through, with the glass strength you like), **Material You** (your wallpaper's colours, following light and dark mode), **Light** (frosted white) or **Dark** (near black). Material You, Light and Dark need Android 12 or later.
 - Uses your home address, and your remote address (Home Assistant Cloud or other https) when you're out – the same as the desktop app.
 - **Import from the desktop app**: in HA Overlay on your computer, *Settings › Export*, then *Import settings…* in the phone app. The addresses come across, the token too if you ticked it, and your quick-control lights and switches are ticked for the first widget. Or type the address and a long-lived access token (Home Assistant › your profile › Security).
-- The widgets change as soon as you tap them. Changes made elsewhere (a wall switch, Alexa) show when Android next refreshes widgets – about every 15 minutes – or when you open the app.
+- The buttons change as soon as you tap them. Changes made elsewhere (a wall switch, Alexa) show when Android next refreshes widgets – about every 15 minutes – or when you open the app.
 
 ## Setup
 
@@ -158,3 +158,8 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.11.5
 - Android: tapping a button several times in quick succession no longer stalls. The app lets go of each tap as soon as Home Assistant has the command, and checks that the light followed in the background, instead of making the next tap wait for that check. Commands go out in the order they were tapped, and when a button is tapped again before its command has gone, only the latest one is sent.
+
+## 2.12.0
+- Android: the widget is now **Light button** – one button for one light, switch, fan or toggle helper; add one for each. The "Glass lights" row widget is gone: remove any you have and add buttons instead.
+- Android 12 and later: each button has a theme – clear glass, smoked glass, Material You (your wallpaper's colours), Light or Dark.
+- Android: a button's icon matches the device – a bulb for lights, a plug for switches, a fan for fans, a toggle for helpers.
