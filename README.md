@@ -140,3 +140,6 @@ Windows releases are being set up for code signing: free code signing provided b
 ## 2.11.0
 - Android: new **Glass tile** widget – one light or switch as a single glass button. Add one for each light you want and place them anywhere; each has its own name and glass.
 - Android: taps respond faster. Only the widgets showing that light are redrawn, the new state is taken from Home Assistant's answer instead of waiting and asking again, the log is written in the background, and an unreachable address is given up on sooner.
+
+## 2.11.1
+- Android: fixed a crash when adding a Glass lights or Glass tile widget, or saving its setup (a missing network-state permission).
