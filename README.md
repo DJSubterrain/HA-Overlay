@@ -64,9 +64,10 @@ The app isn't code-signed, so the first launch needs one extra step:
 A small companion app, `HA-Overlay-<version>-android.apk` on the release page, that adds **home screen widgets** – they work in any launcher (Pixel, Nova, Pinnacle…).
 
 - **Glass lights**: any number of Home Assistant lights, switches, fans or toggle helpers as glass buttons with no background of their own, so your wallpaper shows between them. A button glows amber while its light is on; tap to switch. One row (a 4 × 1 widget) or a grid, clear or smoked glass, and the tint strength you like.
+- **Glass tile**: one light or switch as a single square glass button (a 1 × 1 widget). Add it as many times as you like, one for each light, and place them anywhere. Each has its own name and glass.
 - Uses your home address, and your remote address (Home Assistant Cloud or other https) when you're out – the same as the desktop app.
 - **Import from the desktop app**: in HA Overlay on your computer, *Settings › Export*, then *Import settings…* in the phone app. The addresses come across, the token too if you ticked it, and your quick-control lights and switches are ticked for the first widget. Or type the address and a long-lived access token (Home Assistant › your profile › Security).
-- The widget changes as soon as you tap it. Changes made elsewhere (a wall switch, Alexa) show when Android next refreshes widgets – about every 15 minutes – or when you open the app.
+- The widgets change as soon as you tap them. Changes made elsewhere (a wall switch, Alexa) show when Android next refreshes widgets – about every 15 minutes – or when you open the app.
 
 ## Setup
 
@@ -135,3 +136,7 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.10.8
 - Android: Glass lights asks for one row (its minimum height is 40 dp, one cell by Android's rule), so launchers add it as 4 x 1.
+
+## 2.11.0
+- Android: new **Glass tile** widget – one light or switch as a single glass button. Add one for each light you want and place them anywhere; each has its own name and glass.
+- Android: taps respond faster. Only the widgets showing that light are redrawn, the new state is taken from Home Assistant's answer instead of waiting and asking again, the log is written in the background, and an unreachable address is given up on sooner.

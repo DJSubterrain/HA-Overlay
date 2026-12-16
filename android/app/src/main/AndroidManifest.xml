@@ -43,6 +43,18 @@
                 android:resource="@xml/glass_lights_info" />
         </receiver>
 
+        <receiver
+            android:name=".GlassTileWidget"
+            android:exported="true"
+            android:label="@string/widget_tile">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glass_tile_info" />
+        </receiver>
+
         <service
             android:name=".RefreshJob"
             android:exported="false"

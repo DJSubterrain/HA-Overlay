@@ -77,7 +77,7 @@ final class Ha {
     private static String once(String url, String method, String body, String token) throws IOException {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         try {
-            con.setConnectTimeout(4000);
+            con.setConnectTimeout(2500);
             con.setReadTimeout(10000);
             con.setRequestMethod(method);
             con.setRequestProperty("Authorization", "Bearer " + token);
@@ -142,11 +142,29 @@ final class Ha {
         }
     }
 
-    /** Turns an entity on or off. */
-    static void set(Context c, String entity, boolean on) throws IOException {
+    /**
+     * Turns an entity on or off. Home Assistant answers with the states that changed: returns this entity's new
+     * state from that answer (and remembers it), or null when the answer does not have it yet.
+     */
+    static String set(Context c, String entity, boolean on) throws IOException {
         String d = domain(entity);
         String body = "{\"entity_id\":" + JSONObject.quote(entity) + "}";
-        request(c, "POST", "/api/services/" + d + "/" + (on ? "turn_on" : "turn_off"), body);
+        String r = request(c, "POST", "/api/services/" + d + "/" + (on ? "turn_on" : "turn_off"), body);
+        try {
+            JSONArray a = new JSONArray(r);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                if (entity.equals(o.optString("entity_id"))) {
+                    String st = o.optString("state", "unknown");
+                    JSONObject attrs = o.optJSONObject("attributes");
+                    Prefs.putState(c, entity, st, attrs == null ? null : attrs.optString("friendly_name", null));
+                    return st;
+                }
+            }
+        } catch (JSONException ignored) {
+            // an answer without states: ask for the state instead
+        }
+        return null;
     }
 
     /** The name of the area (room) an entity is in, or "" if it has none. */

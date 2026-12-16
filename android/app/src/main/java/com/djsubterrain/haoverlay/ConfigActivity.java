@@ -23,7 +23,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Setting up one Glass lights widget: which lights (in the order you tick them), how many a row, and the glass. */
+/**
+ * Setting up one Glass lights widget (which lights, in the order you tick them, how many a row, and the glass),
+ * or one Glass tile (which single light, its name and the glass).
+ */
 public class ConfigActivity extends Activity {
     private int wid = AppWidgetManager.INVALID_APPWIDGET_ID;
     private Prefs.Widget w;
@@ -33,6 +36,8 @@ public class ConfigActivity extends Activity {
     private LinearLayout list;
     private TextView order;
     private LinearLayout namesBox;
+    private boolean single;                       // a Glass tile: one light only
+    private final List<CheckBox> boxes = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -46,12 +51,20 @@ public class ConfigActivity extends Activity {
             finish();
             return;
         }
+        single = GlassLightsWidget.isTile(this, wid);
         w = Prefs.widget(this, wid);
+        if (single) {
+            w.cols = 1;
+            if (w.ids.size() > 1) {
+                w.ids.subList(1, w.ids.size()).clear();
+                w.names.subList(1, w.names.size()).clear();
+            }
+        }
         chosen.addAll(w.ids);
         for (int i = 0; i < w.ids.size(); i++) {
             names.put(w.ids.get(i), w.names.get(i));
         }
-        if (chosen.isEmpty()) {
+        if (chosen.isEmpty() && !single) {
             preselectOverlayControls();
         }
         build();
@@ -73,7 +86,7 @@ public class ConfigActivity extends Activity {
 
     private void build() {
         col = Ui.page(this);
-        Ui.heading(this, col, "Glass lights");
+        Ui.heading(this, col, single ? "Glass tile" : "Glass lights");
         if (!Prefs.ready(this)) {
             Ui.note(this, col, "First, where is your Home Assistant?");
             Ui.Connection conn = new Ui.Connection(this, col);
@@ -84,7 +97,7 @@ public class ConfigActivity extends Activity {
             return;
         }
 
-        Ui.heading(this, col, "Lights and switches");
+        Ui.heading(this, col, single ? "Light or switch" : "Lights and switches");
         order = Ui.note(this, col, "");
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -100,13 +113,22 @@ public class ConfigActivity extends Activity {
             }
         }).start();
 
-        Ui.heading(this, col, "Names");
-        Ui.note(this, col, "What each button says. Edit a name, or clear it to use its name from Home Assistant.");
+        Ui.heading(this, col, single ? "Name" : "Names");
+        Ui.note(this, col, single ? "What the button says. Edit it, or clear it to use its name from Home Assistant."
+                : "What each button says. Edit a name, or clear it to use its name from Home Assistant.");
         namesBox = new LinearLayout(this);
         namesBox.setOrientation(LinearLayout.VERTICAL);
         col.addView(namesBox);
-        Ui.button(this, col, "Use room names", this::useRoomNames);
+        Ui.button(this, col, single ? "Use the room name" : "Use room names", this::useRoomNames);
 
+        if (!single) {
+            buildLayout();
+        }
+        buildGlass();
+    }
+
+    /** Square or stretched buttons, and how many a row (Glass lights only: a tile is one square button). */
+    private void buildLayout() {
         Ui.heading(this, col, "Layout");
         CheckBox sq = new CheckBox(this);
         sq.setText("Square buttons");
@@ -124,7 +146,9 @@ public class ConfigActivity extends Activity {
         cols.check(100 + Math.max(0, Math.min(4, w.cols)));
         cols.setOnCheckedChangeListener((g, id) -> w.cols = id - 100);
         col.addView(cols);
+    }
 
+    private void buildGlass() {
         Ui.heading(this, col, "Glass");
         RadioGroup tint = new RadioGroup(this);
         RadioButton clear = new RadioButton(this);
@@ -166,6 +190,7 @@ public class ConfigActivity extends Activity {
 
     private void fill(List<String[]> all) {
         list.removeAllViews();
+        boxes.clear();
         if (all.isEmpty()) {
             Ui.note(this, list, "Home Assistant has no lights or switches to show.");
             return;
@@ -190,9 +215,19 @@ public class ConfigActivity extends Activity {
             }
             Prefs.putState(this, e[0], e[2], e[1]);
             CheckBox cb = new CheckBox(this);
+            boxes.add(cb);
             cb.setText(e[1] + "\n" + e[0]);
             cb.setChecked(chosen.contains(e[0]));
             cb.setOnCheckedChangeListener((v, on) -> {
+                if (single && on) {
+                    // a tile has one light: ticking another one replaces it
+                    chosen.clear();
+                    for (CheckBox other : boxes) {
+                        if (other != v && other.isChecked()) {
+                            other.setChecked(false);
+                        }
+                    }
+                }
                 chosen.remove(e[0]);
                 if (on) {
                     chosen.add(e[0]);
@@ -238,7 +273,7 @@ public class ConfigActivity extends Activity {
     /** Fills each name with the room (area) the light is in, in Home Assistant. */
     private void useRoomNames() {
         if (chosen.isEmpty()) {
-            Toast.makeText(this, "Tick some lights first.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, single ? "Tick a light first." : "Tick some lights first.", Toast.LENGTH_SHORT).show();
             return;
         }
         final List<String> ids = new ArrayList<>(chosen);
@@ -273,7 +308,16 @@ public class ConfigActivity extends Activity {
             return;
         }
         if (chosen.isEmpty()) {
-            order.setText("Tick the ones you want, in the order they should appear.");
+            order.setText(single ? "Tick the light or switch this button controls."
+                    : "Tick the ones you want, in the order they should appear.");
+            return;
+        }
+        if (single) {
+            String n = names.get(chosen.get(0));
+            if (n == null || n.isEmpty()) {
+                n = Prefs.friendly(this, chosen.get(0));
+            }
+            order.setText("This button: " + (n == null ? chosen.get(0) : n));
             return;
         }
         StringBuilder sb = new StringBuilder("Order: ");
@@ -289,7 +333,8 @@ public class ConfigActivity extends Activity {
 
     private void save() {
         if (chosen.isEmpty()) {
-            Toast.makeText(this, "Tick at least one light or switch.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, single ? "Tick a light or switch." : "Tick at least one light or switch.",
+                    Toast.LENGTH_SHORT).show();
             return;
         }
         w.ids.clear();

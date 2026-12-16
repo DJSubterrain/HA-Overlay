@@ -159,7 +159,7 @@ final class Prefs {
         if (all.length() > 6000) {
             all = all.substring(0, 6000);
         }
-        get(c).edit().putString("log", all).commit();
+        get(c).edit().putString("log", all).apply();      // written in the background: never holds up a tap
     }
 
     static String log(Context c) {

@@ -55,7 +55,10 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     @Override
     public void onDisabled(Context c) {
-        RefreshJob.cancel(c);
+        // Glass lights and Glass tile each say this when their own last widget goes; stop only when both are gone
+        if (allIds(c).length == 0) {
+            RefreshJob.cancel(c);
+        }
     }
 
     @Override
@@ -68,22 +71,29 @@ public class GlassLightsWidget extends AppWidgetProvider {
         if (entity == null) {
             return;
         }
-        Prefs.log(c, "tap: " + entity);
         final Context app = c.getApplicationContext();
         final PendingResult pending = goAsync();
         new Thread(() -> {
             String before = Prefs.state(app, entity);
             boolean on = !"on".equals(before);
+            String want = on ? "on" : "off";
             try {
-                Prefs.putState(app, entity, on ? "on" : "off", null);     // show it at once
-                renderAll(app);
-                Ha.set(app, entity, on);
-                Thread.sleep(700);                                         // let Home Assistant catch up
-                Ha.fetch(app, entity);
+                Prefs.putState(app, entity, want, null);                   // show it at once, before anything else
+                renderFor(app, entity);
+                Prefs.log(app, "tap: " + entity + " -> " + want);
+                String now = Ha.set(app, entity, on);                      // Home Assistant's answer has the new state
+                if (now == null) {
+                    Thread.sleep(400);                                     // it did not say yet: ask once
+                    now = Ha.fetch(app, entity);
+                }
+                if (!want.equals(now)) {
+                    Prefs.log(app, entity + " is " + now + " after the tap");
+                }
             } catch (Exception e) {
                 Prefs.putState(app, entity, before == null ? "unknown" : before, null);   // it did not happen
+                Prefs.log(app, "tap on " + entity + " failed: " + e.getMessage());
             } finally {
-                renderAll(app);
+                renderFor(app, entity);
                 pending.finish();
             }
         }).start();
@@ -91,8 +101,31 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     // ------------------------------------------------------------ refreshing
 
+    /** Every Glass lights widget and every Glass tile on the home screen. */
     static int[] allIds(Context c) {
-        return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, GlassLightsWidget.class));
+        AppWidgetManager mgr = AppWidgetManager.getInstance(c);
+        int[] rows = mgr.getAppWidgetIds(new ComponentName(c, GlassLightsWidget.class));
+        int[] tiles = mgr.getAppWidgetIds(new ComponentName(c, GlassTileWidget.class));
+        int[] all = java.util.Arrays.copyOf(rows, rows.length + tiles.length);
+        System.arraycopy(tiles, 0, all, rows.length, tiles.length);
+        return all;
+    }
+
+    /** True for a Glass tile (one light), false for a Glass lights widget (a row of them). */
+    static boolean isTile(Context c, int wid) {
+        android.appwidget.AppWidgetProviderInfo info = AppWidgetManager.getInstance(c).getAppWidgetInfo(wid);
+        return info != null && info.provider != null
+                && GlassTileWidget.class.getName().equals(info.provider.getClassName());
+    }
+
+    /** Redraws only the widgets that show this entity: a tap need not redraw every widget. */
+    static void renderFor(Context c, String entity) {
+        AppWidgetManager mgr = AppWidgetManager.getInstance(c);
+        for (int id : allIds(c)) {
+            if (Prefs.widget(c, id).ids.contains(entity)) {
+                render(c, mgr, id);
+            }
+        }
     }
 
     /** Reads the state of every entity on every widget, then redraws them. Blocks: call off the main thread. */
@@ -140,7 +173,8 @@ public class GlassLightsWidget extends AppWidgetProvider {
 
     private static void draw(Context c, AppWidgetManager mgr, int wid) {
         Prefs.Widget w = Prefs.widget(c, wid);
-        if (w.ids.isEmpty() && Prefs.adoptOrphan(c, wid, allIds(c))) {
+        boolean tile = isTile(c, wid);
+        if (w.ids.isEmpty() && !tile && Prefs.adoptOrphan(c, wid, allIds(c))) {
             w = Prefs.widget(c, wid);
         }
         String pkg = c.getPackageName();
@@ -152,7 +186,7 @@ public class GlassLightsWidget extends AppWidgetProvider {
             RemoteViews row = new RemoteViews(pkg, R.layout.widget_row);
             RemoteViews k = new RemoteViews(pkg, R.layout.widget_key);
             paintKey(k, w, false, 0.0f);
-            setText(k, "Choose lights", "Tap to set up");
+            setText(k, tile ? "Choose a light" : "Choose lights", "Tap to set up");
             Intent open = new Intent(c, ConfigActivity.class)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid)
                     .setData(Uri.parse("hao://setup/" + wid))
@@ -165,6 +199,11 @@ public class GlassLightsWidget extends AppWidgetProvider {
             return;
         }
 
+        if (tile && w.ids.size() > 1) {
+            // a tile shows one light, whatever was saved
+            w.ids.subList(1, w.ids.size()).clear();
+            w.names.subList(1, w.names.size()).clear();
+        }
         int n = w.ids.size();
         int cols = w.cols > 0 ? Math.min(w.cols, n) : Math.min(n, 4);
         int rows = (n + cols - 1) / cols;
