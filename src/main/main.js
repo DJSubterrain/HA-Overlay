@@ -188,7 +188,7 @@ function startHa() {
   ha.on('status', setStatus);
   ha.on('connected', async () => {
     // Timer lists appear when a voice satellite is added, so look for them on every connect.
-    await timers.discover();
+    await timers.onConnected();
     if (ha) await ha.setWatch(watchList());
     timers.refreshAll();
     // Messages that Home Assistant automations send to the desktop.
@@ -1036,6 +1036,8 @@ function setTimerClickThrough(on) {
   timerWin.setIgnoreMouseEvents(on, { forward: true });
 }
 
+// Timer entities appeared or went (Home Assistant finished starting, a voice satellite added).
+timers.on('sources', () => { if (ha) ha.setWatch(watchList()).then(() => timers.refreshAll()).catch(() => {}); });
 timers.on('update', () => { if (!tw.preview) renderTimers(); });
 timers.on('finished', (item) => {
   if (tw.preview) return;

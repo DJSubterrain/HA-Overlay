@@ -166,3 +166,7 @@ Windows releases are being set up for code signing: free code signing provided b
 
 ## 2.12.1
 - Android: a button no longer goes back to off after you switch a light on. A refresh that was already under way when you tapped (every 15 minutes, after an update, or when the app opens) could finish just after the tap and show the light's state from before it; refreshes now leave a button alone for 15 seconds after it is tapped. The button also waits up to 10 seconds, instead of 5, for a slow light to report its new state.
+
+## 2.12.2
+- Timers keep showing after Home Assistant restarts. The app used to look for timers only once when it reconnected, which could be before Home Assistant had loaded them, and then missed every new timer until the app was restarted.
+- Timers from a newly added voice assistant show up without restarting the app.

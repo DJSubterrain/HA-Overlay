@@ -12,7 +12,7 @@ const { EventEmitter } = require('events');
  * status is active | paused | finished. endsAt/remaining are worked out against this
  * computer's clock, so the countdown is smooth even if the clocks differ.
  *
- * Events: 'update' (items), 'finished' (item)
+ * Events: 'update' (items), 'finished' (item), 'sources' (the entities to watch have changed)
  */
 class TimerWatcher extends EventEmitter {
   constructor() {
@@ -28,6 +28,60 @@ class TimerWatcher extends EventEmitter {
     this.enabled = true;
     this.tickTimer = setInterval(() => this.tick(), 250);
     this.pollTimer = setInterval(() => this.poll(), 10000);
+    this.findTimer = null;
+    // Safety net: look for new timer entities now and then, whatever else was missed.
+    this.rediscoverTimer = setInterval(() => this.rediscover(), 10 * 60000);
+  }
+
+  /**
+   * Called on every (re)connect. Home Assistant accepts connections while it's still starting, before
+   * its timer lists exist, so keep looking until it has finished – and again whenever entities are
+   * added or removed.
+   */
+  async onConnected() {
+    const ha = this.ha;
+    if (!ha) return;
+    clearTimeout(this.findTimer);
+    ha.subscribe({ type: 'subscribe_events', event_type: 'entity_registry_updated' }, (ev) => {
+      const d = (ev && ev.data) || {};
+      if (d.action !== 'update' || (d.changes && ('entity_id' in d.changes || 'disabled_by' in d.changes))) this.rediscoverSoon(3000);
+    }).catch(() => {});
+    const running = await this.isRunning();
+    await this.discover(!running);
+    if (!running) this.waitUntilRunning(ha);
+  }
+
+  async isRunning() {
+    try {
+      const c = await this.ha.call({ type: 'get_config' });
+      return !c || !c.state || c.state === 'RUNNING';
+    } catch {
+      return false;
+    }
+  }
+
+  waitUntilRunning(ha) {
+    clearTimeout(this.findTimer);
+    this.findTimer = setTimeout(async () => {
+      // A new connection starts its own wait.
+      if (this.ha !== ha || !ha.connected) return;
+      const running = await this.isRunning();
+      await this.rediscover(!running);
+      if (!running) this.waitUntilRunning(ha);
+    }, 5000);
+  }
+
+  rediscoverSoon(ms) {
+    clearTimeout(this.soonTimer);
+    this.soonTimer = setTimeout(() => this.rediscover(), ms);
+  }
+
+  /** Look for timer entities again; 'sources' when that changes what to watch. */
+  async rediscover(keep = false) {
+    if (!this.enabled || !this.ha || !this.ha.connected) return;
+    const before = JSON.stringify(this.watched());
+    await this.discover(keep);
+    if (JSON.stringify(this.watched()) !== before) this.emit('sources');
   }
 
   setClient(ha) {
@@ -63,18 +117,21 @@ class TimerWatcher extends EventEmitter {
     return [...f, ...sensors];
   }
 
-  async discover() {
+  /** keep: Home Assistant is still starting, so don't forget timers that aren't back yet. */
+  async discover(keep = false) {
     if (!this.ha || !this.ha.connected) return this.available;
     try {
       const states = await this.ha.call({ type: 'get_states' });
-      this.available = (states || [])
+      const found = (states || [])
         .filter((s) => /^(timer_list|timer)\./.test(s.entity_id))
         .map((s) => ({
           entity_id: s.entity_id,
           name: (s.attributes && s.attributes.friendly_name) || s.entity_id,
           kind: s.entity_id.startsWith('timer_list.') ? 'list' : 'helper',
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        }));
+      const ids = new Set(found.map((a) => a.entity_id));
+      const missing = keep ? this.available.filter((a) => !ids.has(a.entity_id)) : [];
+      this.available = [...found, ...missing].sort((a, b) => a.name.localeCompare(b.name));
       await this.findRingingControls(states);
     } catch { /* keep what we had */ }
     return this.available;
@@ -87,13 +144,13 @@ class TimerWatcher extends EventEmitter {
    * other way round.
    */
   async findRingingControls(states) {
-    this.ringing.clear();
     let reg;
     try {
       reg = await this.ha.call({ type: 'config/entity_registry/list_for_display' });
     } catch {
       return;
     }
+    this.ringing.clear();
     const ents = (reg && reg.entities) || [];
     const deviceOf = new Map(ents.map((e) => [e.ei, e.di]));
     const exists = new Set((states || []).map((x) => x.entity_id));
@@ -125,7 +182,7 @@ class TimerWatcher extends EventEmitter {
       return;
     }
     if (id.startsWith('timer_list.')) {
-      if (changed || !this.listTimers.has(id)) this.refreshList(id);
+      this.refreshList(id);
     } else {
       this.fromHelper(id, st);
     }
@@ -142,8 +199,13 @@ class TimerWatcher extends EventEmitter {
   poll() {
     // A timer list's state is its number of running timers, so added or removed time
     // doesn't change it: check lists with timers on them now and then.
-    for (const [id, timers] of this.listTimers) {
-      if (timers.some((t) => t.status === 'active' || t.status === 'paused')) this.refreshList(id);
+    // Going by the state as well means a refresh that failed is tried again.
+    if (!this.ha || !this.ha.connected) return;
+    for (const id of this.followed()) {
+      if (!id.startsWith('timer_list.')) continue;
+      const known = this.listTimers.get(id) || [];
+      const st = this.ha.states[id];
+      if ((st && Number(st.state) > 0) || known.some((t) => t.status === 'active' || t.status === 'paused')) this.refreshList(id);
     }
   }
 
@@ -301,6 +363,9 @@ class TimerWatcher extends EventEmitter {
   stop() {
     clearInterval(this.tickTimer);
     clearInterval(this.pollTimer);
+    clearInterval(this.rediscoverTimer);
+    clearTimeout(this.findTimer);
+    clearTimeout(this.soonTimer);
   }
 }
 

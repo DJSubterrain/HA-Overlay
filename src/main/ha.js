@@ -224,7 +224,16 @@ class HaClient extends EventEmitter {
     try { await this.call({ type: 'unsubscribe_events', subscription: id }, 5000); } catch {}
   }
 
-  async subscribeEntities() {
+  /** One at a time, so a change of the list never leaves an older subscription running. */
+  subscribeEntities() {
+    const run = (this.subscribing || Promise.resolve()).catch(() => {}).then(() => this.resubscribe());
+    this.subscribing = run;
+    return run;
+  }
+
+  async resubscribe() {
+    if (this.entitySub != null) await this.unsubscribe(this.entitySub);
+    this.entitySub = null;
     if (!this.watch.length) return;
     this.entitySub = await this.subscribe(
       { type: 'subscribe_entities', entity_ids: this.watch },
@@ -237,8 +246,6 @@ class HaClient extends EventEmitter {
     if (JSON.stringify(next) === JSON.stringify(this.watch)) return;
     this.watch = next;
     if (!this.connected) return;
-    if (this.entitySub != null) await this.unsubscribe(this.entitySub);
-    this.entitySub = null;
     await this.subscribeEntities();
   }
 
