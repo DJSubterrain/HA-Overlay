@@ -20,6 +20,7 @@ A small tray app for **Windows, macOS and Linux** that pops up a live picture-in
   - six designs: flip clock, glass, LED kitchen timer, nixie tubes, progress ring, egg-timer dial – with any number colour from a colour wheel
   - pause, resume, +1 min and cancel (these act in Home Assistant too); drag a timer to move it, or place it with a frame (Settings › Timers › Set position…)
   - **Dismiss** also stops a voice assistant that's ringing, and stopping it on the device dismisses it on the computer – but only for devices that give Home Assistant a stop button (e.g. `button.…_stop_ringing`, as converted Echo Dots do) and a ringing sensor (`binary_sensor.…_timer_ringing`). Other devices keep ringing until stopped on the device; you can add these two entities to your own ESPHome devices
+  - **Dismiss a timer helper once, everywhere** – it closes on your other computers running HA Overlay too. For a wall dashboard or anything else, HA Overlay fires the event `ha_overlay_timer_dismissed` with the timer's `entity_id`, for your automations to use; fire the same event yourself to close the timer on the computer. Needs an administrator's token
   - your own alert sound (or two new built-in ones), repeating until dismissed, and a finished animation to catch your eye: pulse, fireworks, liquid wave, ripples, shake or rainbow glow – always, or only when the sound is off
 - **Quick controls in their own window** (optional, Settings › Quick controls › Window): with its own window title for window rules, shown beside the camera when someone rings, closing with it, and draggable by its header. In the camera's window, it's titled `HA Overlay – Quick controls` when it's showing only the controls
 - **Works away from home** – add your Home Assistant Link (or other https) address as a *remote address* (*Find it* fills it in) and the app switches to it when the local address can't be reached, then back once you're home. It also tells you when the connection has been lost for a couple of minutes, and when it's back
@@ -170,3 +171,6 @@ Windows releases are being set up for code signing: free code signing provided b
 ## 2.12.2
 - Timers keep showing after Home Assistant restarts. The app used to look for timers only once when it reconnected, which could be before Home Assistant had loaded them, and then missed every new timer until the app was restarted.
 - Timers from a newly added voice assistant show up without restarting the app.
+
+## 2.13.0
+- Dismissing a finished timer helper now dismisses it on your other computers running HA Overlay as well, and tells Home Assistant (event `ha_overlay_timer_dismissed`), so a dashboard on another screen can close its own "time's up" – and the other way round. Needs an administrator's token

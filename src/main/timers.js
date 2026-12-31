@@ -12,8 +12,14 @@ const { EventEmitter } = require('events');
  * status is active | paused | finished. endsAt/remaining are worked out against this
  * computer's clock, so the countdown is smooth even if the clocks differ.
  *
+ * Dismissing a finished timer helper is shared through Home Assistant with an event,
+ * DISMISSED_EVENT { entity_id }, so other screens (a wall dashboard, another computer) can close
+ * theirs too, and an automation can fire it to close the timer here.
+ *
  * Events: 'update' (items), 'finished' (item), 'sources' (the entities to watch have changed)
  */
+const DISMISSED_EVENT = 'ha_overlay_timer_dismissed';
+
 class TimerWatcher extends EventEmitter {
   constructor() {
     super();
@@ -46,6 +52,8 @@ class TimerWatcher extends EventEmitter {
       const d = (ev && ev.data) || {};
       if (d.action !== 'update' || (d.changes && ('entity_id' in d.changes || 'disabled_by' in d.changes))) this.rediscoverSoon(3000);
     }).catch(() => {});
+    // Needs an administrator's token; without one, timer helpers are just dismissed here.
+    ha.subscribe({ type: 'subscribe_events', event_type: DISMISSED_EVENT }, (ev) => this.onDismissedElsewhere(ev && ev.data)).catch(() => {});
     const running = await this.isRunning();
     await this.discover(!running);
     if (!running) this.waitUntilRunning(ha);
@@ -185,6 +193,15 @@ class TimerWatcher extends EventEmitter {
       this.refreshList(id);
     } else {
       this.fromHelper(id, st);
+    }
+  }
+
+  /** Another screen, computer or automation dismissed these timer helpers. */
+  onDismissedElsewhere(data) {
+    const ids = [].concat((data && data.entity_id) || []);
+    for (const id of ids) {
+      const it = this.items.get(id);
+      if (it && it.kind === 'helper' && it.status === 'finished') this.dismiss(id);
     }
   }
 
@@ -334,6 +351,11 @@ class TimerWatcher extends EventEmitter {
     if (!it || !this.ha || !this.ha.connected) return;
     if (op === 'dismiss') {
       this.dismiss(key);
+      if (it.kind === 'helper' && it.status === 'finished' && this.clearInHa) {
+        try {
+          await this.ha.call({ type: 'fire_event', event_type: DISMISSED_EVENT, event_data: { entity_id: it.entity } });
+        } catch { /* not an administrator's token */ }
+      }
       if (it.kind === 'list' && it.status === 'finished' && this.clearInHa) {
         // Stop the voice assistant ringing, then clear the timer from its list.
         const r = this.ringing.get(it.entity);
@@ -400,4 +422,4 @@ function deviceName(st, entity) {
   return String(n).replace(/\s*timers?$/i, '').trim();
 }
 
-module.exports = { TimerWatcher, hms, findTimers };
+module.exports = { TimerWatcher, hms, findTimers, DISMISSED_EVENT };
